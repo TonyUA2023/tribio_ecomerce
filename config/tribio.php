@@ -80,11 +80,15 @@ return [
     |--------------------------------------------------------------------------
     | Planes de suscripción
     |--------------------------------------------------------------------------
+    | Solo estos planes se venden (landing y registro). Las claves son las que
+    | guarda stores.plan y no se renombran: "basic" es la Tienda virtual y
+    | "professional" el Sistema POS de ventas. El plan "enterprise" ya no se
+    | vende; las tiendas que lo tienen lo conservan (ver ai.monthly_credits).
     */
     'plans' => [
         'basic' => [
-            'label'        => 'Emprendedor',
-            'price'        => 19.90,
+            'label'        => 'Tienda virtual',
+            'price'        => 20.00,
             'max_products' => 100,
             'max_gallery'  => 50,
             'features'     => [
@@ -99,33 +103,20 @@ return [
             'highlight' => false,
         ],
         'professional' => [
-            'label'        => 'Negocio / Pro',
-            'price'        => 100.00,
-            'max_products' => 1000,
+            'label'        => 'Sistema POS de ventas',
+            'price'        => 50.00,
+            'max_products' => 5000,
             'max_gallery'  => 200,
             'features'     => [
-                'Todo lo del Plan Emprendedor',
-                'Facturación Electrónica (SUNAT)',
-                'Asistente AI Copilot para productos',
+                'Todo lo de la Tienda virtual',
+                'Caja POS para mostrador (código de barras y ticket)',
+                'Inventario por unidad, caja o paquete',
+                'Facturación electrónica (SUNAT)',
+                'Ventas al crédito y cotizaciones',
+                'Compras, proveedores y reposición',
                 'Multi-usuario (hasta 5 accesos)',
-                'Tarifas de envío dinámicas',
-                'Módulo de inventario avanzado',
             ],
             'highlight' => true,
-        ],
-        'enterprise' => [
-            'label'        => 'Corporativo / B2B',
-            'price'        => 399.00,
-            'max_products' => 9999,
-            'max_gallery'  => 9999,
-            'features'     => [
-                'Todo lo anterior ilimitado',
-                'Soporte Multimoneda & Multilenguaje',
-                'Integración avanzada APIs Courier',
-                'CRM re-marketing masivo WhatsApp',
-                'Soporte corporativo prioritario',
-            ],
-            'highlight' => false,
         ],
     ],
 
@@ -133,8 +124,8 @@ return [
     |--------------------------------------------------------------------------
     | Ofertas por rubro (landing)
     |--------------------------------------------------------------------------
-    | Precio "desde" que se anuncia en la página principal para un rubro. No es un
-    | plan de compra: la venta se cierra por WhatsApp con el equipo de Tribio.
+    | Precio "desde" que se anuncia en la página principal para un rubro. Debe
+    | coincidir con el plan que se le ofrece (ferretería → Sistema POS de ventas).
     */
     'offers' => [
         'ferreteria' => [
@@ -154,7 +145,7 @@ return [
         'monthly_credits' => [
             'basic'        => 30,
             'professional' => 300,
-            'enterprise'   => 1500,
+            'enterprise'   => 1500, // plan retirado: solo para las tiendas que ya lo tienen
         ],
         'credit_cost' => [
             'copy' => 1,

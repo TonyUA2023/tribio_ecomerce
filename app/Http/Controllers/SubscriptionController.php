@@ -41,7 +41,7 @@ class SubscriptionController extends Controller
             : null;
 
         $rules = [
-            'plan_key'       => 'required|string|in:basic,professional,enterprise',
+            'plan_key'       => ['required', 'string', Rule::in(array_keys(config('tribio.plans')))],
             'store_name'     => 'required|string|max:255',
             'store_category' => ['required', 'string', Rule::in(BusinessProfile::keys())],
             'store_slug'     => 'required|string|alpha_dash|max:60|unique:stores,slug',

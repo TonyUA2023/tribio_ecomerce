@@ -66,7 +66,7 @@
                     </td>
                     <td class="py-3 px-3">
                         <span class="badge badge-{{ $store->plan === 'enterprise' ? 'gold' : ($store->plan === 'professional' ? 'purple' : 'gray') }}">
-                            {{ ucfirst($store->plan) }}
+                            {{ config("tribio.plans.{$store->plan}.label", ucfirst($store->plan)) }}
                         </span>
                     </td>
                     <td class="py-3 px-3 text-white/70">{{ $store->products_count }}</td>

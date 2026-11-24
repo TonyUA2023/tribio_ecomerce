@@ -9,7 +9,7 @@
             <div class="grid grid-cols-2 gap-4 text-sm">
                 <div><p class="text-white/40">Slug</p><p class="text-white">/tienda/{{ $store->slug }}</p></div>
                 <div><p class="text-white/40">Estado</p><span class="badge badge-{{ $store->status === 'active' ? 'green' : 'yellow' }}">{{ $store->status }}</span></div>
-                <div><p class="text-white/40">Plan</p><p class="text-white">{{ ucfirst($store->plan) }}</p></div>
+                <div><p class="text-white/40">Plan</p><p class="text-white">{{ config("tribio.plans.{$store->plan}.label", ucfirst($store->plan)) }}</p></div>
                 <div><p class="text-white/40">Plantilla</p><p class="text-white">{{ $store->template_name }}</p></div>
                 <div><p class="text-white/40">WhatsApp</p><p class="text-white">{{ $store->whatsapp_phone ?? '—' }}</p></div>
                 <div><p class="text-white/40">Categoría</p><p class="text-white">{{ \App\Support\BusinessProfile::forStore($store)->icon() }} {{ \App\Support\BusinessProfile::forStore($store)->label() }}</p></div>
