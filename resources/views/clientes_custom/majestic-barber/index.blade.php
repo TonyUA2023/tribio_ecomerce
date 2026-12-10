@@ -150,7 +150,9 @@
             .hero-grid { grid-template-columns: 1fr; }
             .hero-art { order: -1; width: min(200px, 56%); }
             .hero .intro { margin-inline: auto; }
-            .hero-ctas, .chips { justify-content: center; }
+            .chips { justify-content: center; }
+            /* En celular ya están el botón del header y la barra fija inferior: sin botones duplicados en la portada. */
+            .hero-ctas { display: none; }
         }
 
         /* Promo banner (bajo la portada) */
