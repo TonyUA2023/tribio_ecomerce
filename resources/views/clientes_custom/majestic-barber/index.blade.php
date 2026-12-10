@@ -49,10 +49,22 @@
     $dayNames    = [1 => 'Lunes', 2 => 'Martes', 3 => 'Miércoles', 4 => 'Jueves', 5 => 'Viernes', 6 => 'Sábado', 0 => 'Domingo'];
     $today       = now()->dayOfWeek;
     $todayHours  = $mb['hours'][$today] ?? null;
-    $products    = ($featuredProducts ?? collect())->isNotEmpty() ? $featuredProducts : ($allProducts ?? collect());
-    $products    = collect($products)->take(8);
+    // $allProducts llega paginado: se toman sus productos, no el arreglo del paginador.
+    $pageItems   = $allProducts instanceof \Illuminate\Pagination\AbstractPaginator ? $allProducts->getCollection() : collect($allProducts ?? []);
+    $products    = collect($featuredProducts ?? [])->isNotEmpty() ? collect($featuredProducts) : $pageItems;
+    $products    = $products->take(8);
     $gallery     = collect($galleryItems ?? [])->take(8);
     $fmtHour     = fn (string $h) => \Illuminate\Support\Carbon::createFromFormat('H:i', $h)->format('g:i a');
+
+    // Tribio Pass del visitante: los términos se aceptan una sola vez al crear/completar la cuenta.
+    $authUser    = auth()->user();
+    $customer    = $authUser && $authUser->canUseCustomerPortal() ? [
+        'name'             => $authUser->name,
+        'phone'            => $authUser->phone,
+        'terms_accepted'   => $authUser->hasAcceptedTerms(),
+        'profile_complete' => $authUser->hasCompleteProfile(),
+    ] : null;
+    $googleReady = filled(config('services.google.client_id'));
 @endphp
 <!DOCTYPE html>
 <html lang="es">
@@ -62,6 +74,7 @@
     <title>{{ $store->name }} — Barbería · Reserva tu cita en línea</title>
     <meta name="description" content="{{ $store->description ?: $mb['intro'] }}">
     <meta name="theme-color" content="#0f1115">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta property="og:title" content="{{ $store->name }} — {{ $mb['tagline'] }}">
     <meta property="og:description" content="{{ $mb['intro'] }}">
     <meta property="og:image" content="{{ $logo }}">
@@ -105,6 +118,7 @@
         .btn-blue:hover { transform: translateY(-2px); box-shadow: 0 16px 36px -10px rgba(74,149,214,.85), inset 0 1px 0 rgba(255,255,255,.25); }
         .btn-ghost { border: 1px solid var(--line); background: rgba(255,255,255,.03); }
         .btn-ghost:hover { border-color: var(--blue-2); }
+        .btn.is-off { opacity: .45; cursor: not-allowed; transform: none; }
         .btn-sm { height: 42px; padding: 0 18px; font-size: 14px; }
 
         /* Header */
@@ -323,6 +337,18 @@
         .summary .total { border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 10px; font-weight: 800; color: var(--blue-2); }
         .privacy-note { display: flex; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
         .privacy-note svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+        .pass { border-radius: 14px; padding: 16px; margin-bottom: 16px; background: rgba(74,149,214,.08); border: 1px solid rgba(74,149,214,.3); }
+        .pass b { display: block; font-size: 15px; }
+        .pass p { color: var(--muted); font-size: 13px; margin: 4px 0 14px; }
+        .pass p:last-child { margin-bottom: 0; }
+        .btn-google { width: 100%; background: #fff; color: #1f2937; border: 1px solid #e5e7eb; }
+        .btn-google:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -12px rgba(0,0,0,.6); }
+        .btn-google svg { width: 20px; height: 20px; }
+        .who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 14px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.3); font-size: 14px; }
+        .who svg { width: 18px; height: 18px; color: #34d399; flex: none; }
+        .who > span { flex: 1; min-width: 0; }
+        .who > span span { white-space: nowrap; }
+        .who button { margin-left: auto; color: var(--muted); font-size: 12px; text-decoration: underline; }
         .empty { text-align: center; color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 14px; font-size: 14px; }
 
         .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
@@ -604,7 +630,7 @@
     <div class="sheet" x-show="open" x-transition>
         <div class="sheet-head">
             <div class="row">
-                <h3 id="book-title" class="display" x-text="['Elige tu servicio', 'Elige día y hora', 'Confirma tu reserva'][step - 1]"></h3>
+                <h3 id="book-title" class="display" x-text="title()"></h3>
                 <button class="close" @click="open = false" aria-label="Cerrar">✕</button>
             </div>
             <div class="progress"><i :class="step >= 1 && 'on'"></i><i :class="step >= 2 && 'on'"></i><i :class="step >= 3 && 'on'"></i></div>
@@ -641,7 +667,7 @@
                 <div class="empty" x-show="!date">Elige un día para ver los turnos libres.</div>
             </div>
 
-            {{-- Paso 3: datos y consentimiento --}}
+            {{-- Paso 3: resumen + cuenta. Los términos se aceptan UNA vez, al crear/completar el Tribio Pass; nunca por reserva. --}}
             <div x-show="step === 3">
                 <div class="summary">
                     <div><span>Servicio</span><span x-text="service()?.name"></span></div>
@@ -651,34 +677,77 @@
                     <div class="total"><span>Anticipo para reservar</span><span x-text="'S/ ' + (service()?.deposit ?? 0)"></span></div>
                     <div><span>Pagas en la barbería</span><span x-text="'S/ ' + (priceOf(service()) - (service()?.deposit ?? 0))"></span></div>
                 </div>
-                <div class="field">
-                    <label for="bk-name">Nombre y apellido</label>
-                    <input id="bk-name" type="text" x-model.trim="name" autocomplete="name" maxlength="80">
+                {{-- A) Cliente nuevo (sin sesión): crea su Tribio Pass con Google --}}
+                <div x-show="mode() === 'guest'">
+                    <div class="pass">
+                        <b>Crea tu Tribio Pass para confirmar</b>
+                        <p>Entra con tu cuenta de Google. Es una sola vez: tus próximas reservas serán en un toque.</p>
+                        @if($googleReady)
+                            <button type="button" class="btn btn-google" @click="goGoogle()">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 01-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0012 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 010-4.6V6.6h-4a12 12 0 000 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 001.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg>
+                                Continuar con Google
+                            </button>
+                        @else
+                            <p class="err">El acceso con Google aún no está disponible. Envía tu reserva por WhatsApp.</p>
+                        @endif
+                    </div>
                 </div>
-                <div class="field">
-                    <label for="bk-phone">Celular (WhatsApp)</label>
-                    <div class="phone"><span>+51</span><input id="bk-phone" type="tel" inputmode="numeric" maxlength="9" x-model="phone" @input="phone = phone.replace(/\D/g, '')" autocomplete="tel-national" placeholder="9XX XXX XXX"></div>
-                    <p class="err" x-show="phone.length && !phoneOk()">Ingresa un celular válido de 9 dígitos que empiece con 9.</p>
+
+                {{-- B) Primera vez con la cuenta: celular + consentimientos (solo esta vez) --}}
+                <div x-show="mode() === 'complete'">
+                    <div class="pass">
+                        <b>Completa tu Tribio Pass</b>
+                        <p>Solo esta vez. Después no volveremos a pedirte estos datos.</p>
+                    </div>
+                    <div class="field">
+                        <label for="bk-name">Nombre y apellido</label>
+                        <input id="bk-name" type="text" x-model.trim="name" autocomplete="name" maxlength="80">
+                    </div>
+                    <div class="field">
+                        <label for="bk-phone">Celular (WhatsApp)</label>
+                        <div class="phone"><span>+51</span><input id="bk-phone" type="tel" inputmode="numeric" maxlength="9" x-model="phone" @input="phone = phone.replace(/\D/g, '')" autocomplete="tel-national" placeholder="9XX XXX XXX"></div>
+                        <p class="err" x-show="phone.length && !phoneOk()">Ingresa un celular válido de 9 dígitos que empiece con 9.</p>
+                    </div>
+                    <template x-if="!customer?.terms_accepted">
+                        <label class="check"><input type="checkbox" x-model="acceptPrivacy">
+                            <span>He leído y acepto la <a href="{{ route('legal.privacy') }}" target="_blank">Política de privacidad</a> y los <a href="{{ route('legal.terms') }}" target="_blank">Términos y condiciones</a> de Tribio Pass. <b>(Obligatorio)</b></span>
+                        </label>
+                    </template>
+                    <label class="check"><input type="checkbox" x-model="acceptWa">
+                        <span>Quiero recibir por WhatsApp la confirmación de mis citas y recordatorios. Puedo darme de baja cuando quiera.</span>
+                    </label>
+                    <label class="check"><input type="checkbox" x-model="acceptPromos">
+                        <span>Quiero recibir promociones (opcional).</span>
+                    </label>
+                    <p class="err" x-show="error" x-text="error"></p>
+                    <p class="privacy-note"><svg><use href="#i-shield"/></svg> Solo usamos tu nombre y celular para gestionar tus citas. No los compartimos con terceros.</p>
                 </div>
-                <label class="check"><input type="checkbox" x-model="acceptPrivacy">
-                    <span>He leído y acepto la <a href="{{ route('legal.privacy') }}" target="_blank">Política de privacidad</a> y los <a href="{{ route('legal.terms') }}" target="_blank">Términos y condiciones</a>. <b>(Obligatorio)</b></span>
-                </label>
-                <label class="check"><input type="checkbox" x-model="acceptWa">
-                    <span>Quiero recibir por WhatsApp la confirmación de mi cita y recordatorios. Puedo darme de baja cuando quiera.</span>
-                </label>
-                <label class="check"><input type="checkbox" x-model="acceptPromos">
-                    <span>Quiero recibir promociones de {{ $store->name }} (opcional).</span>
-                </label>
-                <p class="privacy-note"><svg><use href="#i-shield"/></svg> Solo usamos tu nombre y celular para gestionar tu cita. No los compartimos con terceros.</p>
+
+                {{-- C) Cliente con su Tribio Pass completo: sin formularios ni casillas --}}
+                <div x-show="mode() === 'ready'">
+                    <div class="who">
+                        <svg><use href="#i-check"/></svg>
+                        <span>Reservando como <b x-text="customer?.name"></b> · <span x-text="prettyPhone(customer?.phone)"></span></span>
+                        <button type="button" @click="logout()">¿No eres tú?</button>
+                    </div>
+                </div>
             </div>
         </div>
 
         <div class="sheet-foot">
             <button class="btn btn-ghost" x-show="step > 1" @click="step--">Atrás</button>
-            <button class="btn btn-blue" x-show="step < 3" :disabled="!canNext()" :style="!canNext() && 'opacity:.45;cursor:not-allowed'" @click="canNext() && step++">Continuar</button>
-            <button class="btn btn-blue" x-show="step === 3" :disabled="!canSend()" :style="!canSend() && 'opacity:.45;cursor:not-allowed'" @click="send()">
-                <svg><use href="#i-wa"/></svg> Enviar reserva
+            <button class="btn btn-blue" x-show="step < 3" :disabled="!canNext()" :class="!canNext() && 'is-off'" @click="canNext() && step++">Continuar</button>
+            <button class="btn btn-blue" x-show="step === 3 && mode() === 'complete'" :disabled="!canComplete() || saving" :class="(!canComplete() || saving) && 'is-off'" @click="complete()">
+                <span x-text="saving ? 'Guardando…' : 'Guardar y continuar'"></span>
             </button>
+            <button class="btn btn-blue" x-show="step === 3 && mode() === 'ready'" @click="send()">
+                <svg><use href="#i-wa"/></svg> Confirmar reserva
+            </button>
+            @unless($googleReady)
+                <button class="btn btn-blue" x-show="step === 3 && mode() === 'guest'" @click="send()">
+                    <svg><use href="#i-wa"/></svg> Enviar por WhatsApp
+                </button>
+            @endunless
         </div>
     </div>
 </div>
@@ -690,6 +759,10 @@
         const promo = @json($promoActive ? $promo : null) || {};
         const wa = @json($waDigits);
         const storeName = @json($store->name);
+        const googleUrl = @json(route('auth.google.redirect', ['store' => $store->slug]));
+        const completeUrl = @json(route('tribio-pass.complete'));
+        const logoutUrl = @json(route('customer.logout'));
+        const PENDING = 'mb_pending_booking';
         const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
         const MON = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
         const pad = n => String(n).padStart(2, '0');
@@ -697,7 +770,9 @@
 
         return {
             open: false, step: 1, sel: null, usePromo: false, date: null, time: null,
-            name: '', phone: '', acceptPrivacy: false, acceptWa: true, acceptPromos: false,
+            customer: @json($customer),
+            name: '', phone: '', acceptPrivacy: false, acceptWa: false, acceptPromos: false,
+            saving: false, error: '',
             services, promo, days: [], left: { d: null, h: null, m: null },
 
             init() {
@@ -707,6 +782,11 @@
                     this.days.push({ key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, dow: i === 0 ? 'Hoy' : DOW[d.getDay()], num: d.getDate(), mon: MON[d.getMonth()], open: !!hours[d.getDay()], day: d.getDay(), date: d });
                 }
                 if (promo.until) { this.tick(); setInterval(() => this.tick(), 30000); }
+                if (this.customer) {
+                    this.name = this.customer.name || '';
+                    this.phone = (this.customer.phone || '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '');
+                }
+                this.resumePending();
                 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
                 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
             },
@@ -739,22 +819,62 @@
             fmt(t) { let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return `${h}:${pad(m)} ${ap}`; },
             dateLabel() { const d = this.days.find(x => x.key === this.date); return d ? d.date.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }) : ''; },
             phoneOk() { return /^9\d{8}$/.test(this.phone); },
+            prettyPhone(p) { const d = (p || '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, ''); return d.length === 9 ? `+51 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : (p || ''); },
             canNext() { return this.step === 1 ? !!this.sel : !!(this.date && this.time); },
-            canSend() { return this.name.length >= 3 && this.phoneOk() && this.acceptPrivacy; },
+
+            // guest → nuevo cliente (crea su Tribio Pass con Google) · complete → primera vez (celular + términos, una sola vez) · ready → reserva directa
+            mode() { return !this.customer ? 'guest' : (this.customer.profile_complete ? 'ready' : 'complete'); },
+            title() { return this.step === 1 ? 'Elige tu servicio' : this.step === 2 ? 'Elige día y hora' : ({ guest: 'Crea tu cuenta', complete: 'Completa tu cuenta', ready: 'Confirma tu reserva' })[this.mode()]; },
+            canComplete() { return this.name.length >= 3 && this.phoneOk() && (this.customer?.terms_accepted || this.acceptPrivacy); },
+
+            // La reserva elegida sobrevive al ida y vuelta con Google.
+            goGoogle() {
+                sessionStorage.setItem(PENDING, JSON.stringify({ sel: this.sel, usePromo: this.usePromo, date: this.date, time: this.time }));
+                window.location.href = googleUrl;
+            },
+            resumePending() {
+                let p = null;
+                try { p = JSON.parse(sessionStorage.getItem(PENDING) || 'null'); } catch (e) {}
+                if (!p || !this.customer) return;
+                sessionStorage.removeItem(PENDING);
+                this.sel = p.sel; this.usePromo = !!p.usePromo; this.date = p.date;
+                this.time = this.slots.includes(p.time) ? p.time : null;
+                this.step = !this.sel ? 1 : (this.time ? 3 : 2);
+                this.open = true;
+                if (new URLSearchParams(location.search).has('tribio_pass_login')) history.replaceState(null, '', location.pathname + location.hash);
+            },
+            async complete() {
+                if (!this.canComplete() || this.saving) return;
+                this.saving = true; this.error = '';
+                try {
+                    const res = await fetch(completeUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content },
+                        body: JSON.stringify({ name: this.name, phone: this.phone, terms: this.acceptPrivacy ? 1 : 0, whatsapp: this.acceptWa ? 1 : 0, marketing: this.acceptPromos ? 1 : 0 }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) { this.error = data.errors ? Object.values(data.errors)[0][0] : 'No pudimos guardar tus datos. Intenta de nuevo.'; return; }
+                    this.customer = { ...this.customer, ...data.user };
+                } catch (e) {
+                    this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.';
+                } finally { this.saving = false; }
+            },
+            async logout() {
+                await fetch(logoutUrl, { method: 'POST', headers: { 'Accept': 'application/json' } }).catch(() => {});
+                this.customer = null; this.name = ''; this.phone = '';
+            },
             send() {
-                if (!this.canSend()) return;
                 const s = this.service();
+                if (!s || !this.time) return;
+                const who = this.customer?.profile_complete ? [`• Nombre: ${this.customer.name}`, `• Celular: ${this.prettyPhone(this.customer.phone)}`] : [];
                 const msg = [
                     `Hola ${storeName} 👑, quiero reservar:`,
                     `• Servicio: ${s.name}${this.usePromo ? ' (promo)' : ''} — S/ ${this.priceOf(s)}`,
                     `• Fecha: ${this.dateLabel()}`,
                     `• Hora: ${this.fmt(this.time)}`,
-                    `• Nombre: ${this.name}`,
-                    `• Celular: +51 ${this.phone}`,
+                    ...who,
                     `Anticipo para separar: S/ ${s.deposit}.`,
-                    this.acceptWa ? 'Acepto recibir confirmación y recordatorios por WhatsApp.' : 'No deseo recordatorios por WhatsApp.',
-                    this.acceptPromos ? 'Acepto recibir promociones.' : '',
-                ].filter(Boolean).join('\n');
+                ].join('\n');
                 if (!wa) { alert('Pronto podrás reservar en línea. Mientras tanto, acércate a la barbería.'); return; }
                 window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
                 this.open = false;

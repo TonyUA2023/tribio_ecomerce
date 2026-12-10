@@ -67,6 +67,11 @@ Route::post('/logout', [LoginController::class, 'logout'])->name('logout')->midd
 // is only a safety net for old bookmarks/indexed links.
 Route::get('/registro', fn () => redirect(route('home') . '#precios'))->name('register');
 
+// Completar el Tribio Pass (celular + consentimientos, una sola vez). Fuera de customer/* a propósito:
+// ese prefijo está exento de CSRF y esto escribe en la cuenta.
+Route::post('/tribio-pass/completar', [\App\Http\Controllers\CustomerPortalController::class, 'completeProfile'])
+    ->middleware(['auth', 'throttle:10,1'])->name('tribio-pass.complete');
+
 // Google Sign-In — one button, find-or-creates a Tribio Pass account (see CustomerIdentityService).
 Route::prefix('auth/google')->name('auth.google.')->group(function () {
     Route::get('/redirect', [GoogleAuthController::class, 'redirect'])->middleware('guest')->name('redirect');

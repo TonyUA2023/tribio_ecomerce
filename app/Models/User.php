@@ -32,7 +32,46 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'terms_accepted_at' => 'datetime',
+            'whatsapp_opt_in_at' => 'datetime',
+            'marketing_opt_in_at' => 'datetime',
         ];
+    }
+
+    // ─── Consentimientos (se dan una sola vez, al crear/completar el Tribio Pass) ───
+    /** The deploy never migrates: until users.terms_accepted_at exists nobody is asked again. */
+    public static function consentReady(): bool
+    {
+        static $ready = null;
+        if ($ready === true) {
+            return true;
+        }
+        if (\Illuminate\Support\Facades\Cache::get('users.consent_ready') === true) {
+            return $ready = true;
+        }
+        try {
+            $ready = \Illuminate\Support\Facades\Schema::hasColumn('users', 'terms_accepted_at');
+        } catch (\Throwable $e) {
+            report($e);
+
+            return false;
+        }
+        if ($ready) {
+            \Illuminate\Support\Facades\Cache::put('users.consent_ready', true, now()->addDay());
+        }
+
+        return $ready;
+    }
+
+    public function hasAcceptedTerms(): bool
+    {
+        return !self::consentReady() || $this->terms_accepted_at !== null;
+    }
+
+    /** Ready to book: terms accepted once and a mobile number on the account. */
+    public function hasCompleteProfile(): bool
+    {
+        return $this->hasAcceptedTerms() && filled($this->phone);
     }
 
     // ─── Roles ───────────────────────────────────────────────────
