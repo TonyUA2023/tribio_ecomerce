@@ -32,6 +32,10 @@ class TeamAccess
             'routes' => ['dashboard.inventario.*']],
         'compras'    => ['label' => 'Compras y proveedores', 'hint' => 'Órdenes de compra y proveedores', 'default' => false,
             'routes' => ['dashboard.compras.*', 'dashboard.proveedores.*']],
+        'agenda'     => ['label' => 'Agenda y citas', 'hint' => 'Barbería: ver la agenda, crear y atender citas', 'default' => true,
+            'routes' => ['dashboard.barberia.agenda.*', 'dashboard.barberia.citas.*']],
+        'barberia'   => ['label' => 'Servicios y horario', 'hint' => 'Barbería: precios de servicios, horario, horas libres y reglas de reserva', 'default' => false,
+            'routes' => ['dashboard.barberia.servicios.*', 'dashboard.barberia.horario.*']],
         'ganancias'  => ['label' => 'Ganancias y costos', 'hint' => 'Ver cuánto se gana y cuánto cuesta cada producto', 'default' => false,
             'routes' => ['dashboard.ganancias.*']],
     ];

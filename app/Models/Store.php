@@ -33,6 +33,7 @@ class Store extends Model
         'free_shipping_min_quantity', 'free_shipping_min_amount',
         'bulk_discount_min_quantity', 'bulk_discount_type', 'bulk_discount_value',
         'made_to_order_enabled', 'deposit_percent',
+        'business_type', 'booking_settings',
     ];
 
     protected $hidden = ['flow_api_key', 'flow_secret_key'];
@@ -57,6 +58,7 @@ class Store extends Model
         'is_multilanguage_enabled'    => 'boolean',
         'made_to_order_enabled'       => 'boolean',
         'deposit_percent'             => 'integer',
+        'booking_settings'            => 'array',
         'plan_expires_at'  => 'datetime',
         'total_revenue'    => 'decimal:2',
         'express_shipping_cost' => 'decimal:2',
@@ -440,6 +442,51 @@ class Store extends Model
     public function purchaseOrders()
     {
         return $this->hasMany(PurchaseOrder::class);
+    }
+
+    // ─── Barbería ────────────────────────────────────────────────
+    public const BUSINESS_BARBERSHOP = 'barbershop';
+
+    /** Defaults for the booking engine; each barbershop can override them in Horario → Reservas. */
+    public const BOOKING_DEFAULTS = [
+        'capacity'           => 1,   // citas a la vez (sillas/barberos atendiendo)
+        'slot_minutes'       => 30,  // cada cuánto empieza un turno
+        'min_notice_minutes' => 60,  // anticipación mínima para reservar en línea
+        'max_days_ahead'     => 30,  // hasta cuántos días adelante se puede reservar
+        'hold_minutes'       => 15,  // cuánto se aparta el turno mientras se paga el anticipo
+    ];
+
+    public function isBarbershop(): bool
+    {
+        return ($this->getAttributes()['business_type'] ?? null) === self::BUSINESS_BARBERSHOP
+            && \App\Services\Barbershop\BarbershopSchema::ready();
+    }
+
+    public function bookingSetting(string $key): int
+    {
+        $settings = (array) ($this->booking_settings ?? []);
+
+        return (int) ($settings[$key] ?? self::BOOKING_DEFAULTS[$key]);
+    }
+
+    public function barberServices()
+    {
+        return $this->hasMany(BarberService::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function barberHours()
+    {
+        return $this->hasMany(BarberHour::class)->orderBy('weekday')->orderBy('opens_at');
+    }
+
+    public function barberTimeBlocks()
+    {
+        return $this->hasMany(BarberTimeBlock::class);
+    }
+
+    public function appointments()
+    {
+        return $this->hasMany(Appointment::class);
     }
 
     public function contacts()

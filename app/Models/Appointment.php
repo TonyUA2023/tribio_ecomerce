@@ -1,0 +1,91 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+
+/** A booked slot at a barbershop. Keeps a copy of the service so catalog edits never change it. */
+class Appointment extends Model
+{
+    public const PENDING_PAYMENT = 'pending_payment';
+    public const CONFIRMED = 'confirmed';
+    public const IN_SERVICE = 'in_service';
+    public const COMPLETED = 'completed';
+    public const NO_SHOW = 'no_show';
+    public const CANCELLED = 'cancelled';
+
+    public const STATUSES = [
+        self::PENDING_PAYMENT => 'Pendiente de anticipo',
+        self::CONFIRMED       => 'Confirmada',
+        self::IN_SERVICE      => 'En atención',
+        self::COMPLETED       => 'Completada',
+        self::NO_SHOW         => 'No asistió',
+        self::CANCELLED       => 'Cancelada',
+    ];
+
+    public const SOURCE_WEB = 'web';
+    public const SOURCE_LOCAL = 'local';
+    public const SOURCE_PHONE = 'phone';
+
+    protected $fillable = [
+        'store_id', 'barber_service_id', 'staff_user_id', 'user_id', 'contact_id',
+        'customer_name', 'customer_phone', 'service_name', 'duration_minutes', 'starts_at', 'ends_at',
+        'status', 'source', 'price', 'deposit_amount', 'deposit_paid_at', 'deposit_method', 'balance_paid_at',
+        'hold_expires_at', 'promo_applied', 'notes', 'created_by', 'cancelled_at', 'cancel_reason',
+    ];
+
+    protected $casts = [
+        'starts_at'       => 'datetime',
+        'ends_at'         => 'datetime',
+        'deposit_paid_at' => 'datetime',
+        'balance_paid_at' => 'datetime',
+        'hold_expires_at' => 'datetime',
+        'cancelled_at'    => 'datetime',
+        'price'           => 'decimal:2',
+        'deposit_amount'  => 'decimal:2',
+        'promo_applied'   => 'boolean',
+    ];
+
+    public function store()
+    {
+        return $this->belongsTo(Store::class);
+    }
+
+    public function service()
+    {
+        return $this->belongsTo(BarberService::class, 'barber_service_id');
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function contact()
+    {
+        return $this->belongsTo(Contact::class);
+    }
+
+    /**
+     * Appointments that take up their time slot: confirmed or in progress, plus unpaid ones whose
+     * hold has not run out yet. Completed ones count too, so a slot never reopens after the fact.
+     */
+    public function scopeOccupying(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->whereIn('status', [self::CONFIRMED, self::IN_SERVICE, self::COMPLETED])
+                ->orWhere(fn (Builder $p) => $p->where('status', self::PENDING_PAYMENT)->where('hold_expires_at', '>', now()));
+        });
+    }
+
+    public function balance(): float
+    {
+        return max(0, (float) $this->price - ($this->deposit_paid_at ? (float) $this->deposit_amount : 0));
+    }
+
+    public function statusLabel(): string
+    {
+        return self::STATUSES[$this->status] ?? $this->status;
+    }
+}

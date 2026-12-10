@@ -164,6 +164,18 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
     // Marcas
     Route::resource('marcas', BrandController::class)->parameters(['marcas' => 'brand']);
 
+    // Barbería: servicios, horario (horas libres / extra) y reglas de reserva.
+    Route::prefix('barberia')->name('barberia.')->group(function () {
+        Route::resource('servicios', \App\Http\Controllers\Dashboard\Barbershop\ServiceController::class)->except('show');
+        Route::post('/servicios/{servicio}/visible', [\App\Http\Controllers\Dashboard\Barbershop\ServiceController::class, 'toggle'])->name('servicios.toggle');
+        Route::post('/servicios/{servicio}/mover', [\App\Http\Controllers\Dashboard\Barbershop\ServiceController::class, 'move'])->name('servicios.move');
+        Route::get('/horario', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'edit'])->name('horario.edit');
+        Route::put('/horario', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'updateHours'])->name('horario.update');
+        Route::put('/horario/reglas', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'updateSettings'])->name('horario.settings');
+        Route::post('/horario/bloqueos', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'storeBlock'])->name('horario.blocks.store');
+        Route::delete('/horario/bloqueos/{block}', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'destroyBlock'])->name('horario.blocks.destroy');
+    });
+
     // Galería
     Route::get('/galeria', [GalleryController::class, 'index'])->name('galeria.index');
     Route::post('/galeria', [GalleryController::class, 'store'])->name('galeria.store');
@@ -430,6 +442,10 @@ Route::domain('{custom_domain}')
         Route::post('/producto/{product}/resena', [\App\Http\Controllers\StoreReviewController::class, 'store'])->middleware('throttle:10,1');
         Route::get('/feed/facebook.xml', [\App\Http\Controllers\MarketingFeedController::class, 'meta'])->middleware('throttle:30,1');
         Route::get('/feed/google.xml', [\App\Http\Controllers\MarketingFeedController::class, 'google'])->middleware('throttle:30,1');
+        // Barberías: reservas en línea.
+        Route::get('/reservas/dias', [\App\Http\Controllers\BarberBookingController::class, 'days'])->middleware('throttle:60,1');
+        Route::get('/reservas/horarios', [\App\Http\Controllers\BarberBookingController::class, 'slots'])->middleware('throttle:120,1');
+        Route::post('/reservas', [\App\Http\Controllers\BarberBookingController::class, 'store'])->middleware('throttle:10,1');
     });
 
 // ────────── TIENDAS PÚBLICAS ESTÁNDAR ──────────
@@ -456,6 +472,10 @@ Route::prefix('tienda')->name('store.')->middleware('storefront')->group(functio
     Route::get('/{slug}/pedido/{order}/saldo', [\App\Http\Controllers\BalancePaymentController::class, 'show'])->name('balance.show')->middleware('signed');
     Route::post('/{slug}/pedido/{order}/saldo/pagar', [\App\Http\Controllers\BalancePaymentController::class, 'start'])->name('balance.start')->middleware(['signed', 'throttle:6,1']);
     Route::get('/{slug}/saldo/retorno/{reference}/{token}', [\App\Http\Controllers\BalancePaymentController::class, 'return'])->name('balance.return');
+    // Barberías: días y horas libres de un servicio, y tomar un turno (Tribio Pass completo).
+    Route::get('/{slug}/reservas/dias', [\App\Http\Controllers\BarberBookingController::class, 'days'])->name('booking.days')->middleware('throttle:60,1');
+    Route::get('/{slug}/reservas/horarios', [\App\Http\Controllers\BarberBookingController::class, 'slots'])->name('booking.slots')->middleware('throttle:120,1');
+    Route::post('/{slug}/reservas', [\App\Http\Controllers\BarberBookingController::class, 'store'])->name('booking.store')->middleware('throttle:10,1');
 });
 
 // Archivos privados: solo con URL firmada y con fecha de vencimiento (Attachment::signedUrl()).

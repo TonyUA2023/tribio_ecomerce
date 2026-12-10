@@ -1,0 +1,130 @@
+<?php
+
+namespace App\Services\Barbershop;
+
+use App\Models\Appointment;
+use App\Models\BarberService;
+use App\Models\Store;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Takes a slot. The store row is locked while checking and inserting, so two customers (or a customer
+ * and the barber) can never take the last free chair at the same time.
+ */
+class Booking
+{
+    public function __construct(private Availability $availability)
+    {
+    }
+
+    /**
+     * Online booking by a customer with a complete Tribio Pass. With a deposit the slot is held for
+     * hold_minutes while it is paid (pending_payment); without one it is confirmed straight away.
+     */
+    public function bookOnline(Store $store, BarberService $service, string $date, string $time, User $customer, bool $promo = false, ?float $promoPrice = null): Appointment
+    {
+        $this->guardService($store, $service);
+        $start = $this->parse($date, $time);
+
+        return DB::transaction(function () use ($store, $service, $start, $customer, $promo, $promoPrice) {
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            if (!in_array($start->format('H:i'), $this->availability->slots($store, $service, $start->startOfDay()), true)) {
+                throw new BookingException('Ese horario ya no está disponible. Elige otro, por favor.');
+            }
+            if (Appointment::where('store_id', $store->id)->where('user_id', $customer->id)
+                ->where('starts_at', '>', now())->occupying()->count() >= 3) {
+                throw new BookingException('Ya tienes 3 citas próximas en esta barbería. Para reservar otra, cancela o espera a que pase alguna.');
+            }
+
+            $price = $promo && $promoPrice !== null ? min($promoPrice, (float) $service->price) : (float) $service->price;
+            $deposit = $service->depositAmount($price);
+
+            return $this->create($store, $service, $start, [
+                'user_id'         => $customer->id,
+                'customer_name'   => $customer->name,
+                'customer_phone'  => $customer->phone,
+                'source'          => Appointment::SOURCE_WEB,
+                'price'           => $price,
+                'deposit_amount'  => $deposit,
+                'status'          => $deposit > 0 ? Appointment::PENDING_PAYMENT : Appointment::CONFIRMED,
+                'hold_expires_at' => $deposit > 0 ? now()->addMinutes($store->bookingSetting('hold_minutes')) : null,
+                'promo_applied'   => $promo,
+            ]);
+        });
+    }
+
+    /**
+     * Booking made by the barber at the shop (walk-in or someone who came to book in person / called).
+     * Opening hours and the online rules don't apply; a full slot needs $overbook (sobreturno).
+     *
+     * @param  array{name: string, phone?: ?string, user_id?: ?int, contact_id?: ?int}  $customer
+     * @param  string  $deposit  'paid' (cobrado en el local) | 'waived' (sin anticipo) | 'pending' (se le enviará el enlace)
+     */
+    public function bookAtShop(Store $store, BarberService $service, CarbonImmutable $start, array $customer, User $by, string $source = Appointment::SOURCE_LOCAL, string $deposit = 'waived', ?string $depositMethod = null, bool $overbook = false, ?string $notes = null): Appointment
+    {
+        $this->guardService($store, $service, activeOnly: false);
+        $start = $start->setTimezone(Availability::tz())->setSeconds(0);
+
+        return DB::transaction(function () use ($store, $service, $start, $customer, $by, $source, $deposit, $depositMethod, $overbook, $notes) {
+            $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
+            if (!$overbook && !$this->availability->hasRoom($store, $start, (int) $service->duration_minutes)) {
+                throw new BookingException('Ese horario ya está ocupado. Marca "Sobreturno" si igual quieres agendarlo.');
+            }
+
+            $amount = $deposit === 'waived' ? 0 : $service->depositAmount();
+
+            return $this->create($store, $service, $start, [
+                'user_id'         => $customer['user_id'] ?? null,
+                'contact_id'      => $customer['contact_id'] ?? null,
+                'customer_name'   => $customer['name'],
+                'customer_phone'  => $customer['phone'] ?? null,
+                'source'          => $source,
+                'price'           => (float) $service->price,
+                'deposit_amount'  => $amount,
+                'deposit_paid_at' => $deposit === 'paid' && $amount > 0 ? now() : null,
+                'deposit_method'  => $deposit === 'paid' && $amount > 0 ? ($depositMethod ?: 'efectivo') : null,
+                'status'          => $deposit === 'pending' && $amount > 0 ? Appointment::PENDING_PAYMENT : Appointment::CONFIRMED,
+                // A link sent by the barber gets a whole day to be paid, not the online quarter hour.
+                'hold_expires_at' => $deposit === 'pending' && $amount > 0 ? now()->addDay() : null,
+                'created_by'      => $by->id,
+                'notes'           => $notes,
+            ]);
+        });
+    }
+
+    private function create(Store $store, BarberService $service, CarbonImmutable $start, array $attributes): Appointment
+    {
+        $appTz = config('app.timezone');
+
+        return Appointment::create($attributes + [
+            'store_id'          => $store->id,
+            'barber_service_id' => $service->id,
+            'service_name'      => $service->name,
+            'duration_minutes'  => $service->duration_minutes,
+            'starts_at'         => $start->setTimezone($appTz),
+            'ends_at'           => $start->addMinutes((int) $service->duration_minutes)->setTimezone($appTz),
+        ]);
+    }
+
+    private function guardService(Store $store, BarberService $service, bool $activeOnly = true): void
+    {
+        if (!$store->isBarbershop() || $service->store_id !== $store->id || ($activeOnly && !$service->is_active)) {
+            throw new BookingException('Ese servicio no está disponible.');
+        }
+    }
+
+    private function parse(string $date, string $time): CarbonImmutable
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time)) {
+            throw new BookingException('Fecha u hora no válida.');
+        }
+
+        try {
+            return Availability::at($date, $time);
+        } catch (\Throwable) {
+            throw new BookingException('Fecha u hora no válida.');
+        }
+    }
+}

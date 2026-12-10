@@ -1,0 +1,111 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Vertical Barberías — fase 1: tipo de negocio, servicios, horario de atención, bloqueos/horas extra y citas.
+ * Una cita guarda una copia del servicio (nombre, duración, precio, anticipo) para que cambiar el catálogo
+ * nunca altere lo que el cliente reservó.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('stores', function (Blueprint $table) {
+            $table->string('business_type', 20)->nullable();   // null = tienda | barbershop
+            $table->json('booking_settings')->nullable();      // capacidad, intervalo, anticipación, apartado…
+        });
+
+        Schema::create('barber_services', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('store_id')->constrained()->cascadeOnDelete();
+            $table->string('name', 80);
+            $table->string('description', 255)->nullable();
+            $table->string('image_path')->nullable();
+            $table->string('icon', 20)->default('scissors');
+            $table->unsignedSmallInteger('duration_minutes');
+            $table->decimal('price', 10, 2);
+            $table->string('deposit_type', 10)->default('fixed');   // fixed | percent
+            $table->decimal('deposit_value', 10, 2)->default(0);
+            $table->unsignedSmallInteger('return_after_days')->nullable(); // "te toca volver"
+            $table->boolean('is_popular')->default(false);
+            $table->boolean('is_active')->default(true);
+            $table->unsignedInteger('sort_order')->default(0);
+            $table->timestamps();
+            $table->index(['store_id', 'is_active', 'sort_order']);
+        });
+
+        // Horario base semanal. Varias filas por día = turnos partidos (ej. 9–13 y 15–21).
+        Schema::create('barber_hours', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('store_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('staff_user_id')->nullable()->constrained('users')->nullOnDelete(); // null = todo el negocio
+            $table->unsignedTinyInteger('weekday'); // 0 = domingo … 6 = sábado
+            $table->time('opens_at');
+            $table->time('closes_at');
+            $table->timestamps();
+            $table->index(['store_id', 'weekday']);
+        });
+
+        // Horas libres/bloqueadas (closed) u horas extra (open), puntuales o repetidas cada semana.
+        Schema::create('barber_time_blocks', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('store_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('staff_user_id')->nullable()->constrained('users')->nullOnDelete();
+            $table->string('kind', 10)->default('closed'); // closed | open
+            $table->dateTime('starts_at');
+            $table->dateTime('ends_at');
+            $table->boolean('weekly')->default(false);
+            $table->date('repeat_until')->nullable();
+            $table->string('reason', 120)->nullable();
+            $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamps();
+            $table->index(['store_id', 'starts_at']);
+        });
+
+        Schema::create('appointments', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('store_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('barber_service_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignId('staff_user_id')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();      // Tribio Pass del cliente
+            $table->foreignId('contact_id')->nullable()->constrained()->nullOnDelete();   // ficha del CRM
+            $table->string('customer_name', 80);
+            $table->string('customer_phone', 20)->nullable();
+            $table->string('service_name', 80);
+            $table->unsignedSmallInteger('duration_minutes');
+            $table->dateTime('starts_at');
+            $table->dateTime('ends_at');
+            $table->string('status', 20);   // pending_payment | confirmed | in_service | completed | no_show | cancelled
+            $table->string('source', 10);   // web | local | phone
+            $table->decimal('price', 10, 2);
+            $table->decimal('deposit_amount', 10, 2)->default(0);
+            $table->timestamp('deposit_paid_at')->nullable();
+            $table->string('deposit_method', 30)->nullable();
+            $table->timestamp('balance_paid_at')->nullable();
+            $table->timestamp('hold_expires_at')->nullable();
+            $table->boolean('promo_applied')->default(false);
+            $table->string('notes', 500)->nullable();
+            $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('cancelled_at')->nullable();
+            $table->string('cancel_reason', 255)->nullable();
+            $table->timestamps();
+            $table->index(['store_id', 'starts_at']);
+            $table->index(['store_id', 'status']);
+            $table->index('user_id');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('appointments');
+        Schema::dropIfExists('barber_time_blocks');
+        Schema::dropIfExists('barber_hours');
+        Schema::dropIfExists('barber_services');
+        Schema::table('stores', function (Blueprint $table) {
+            $table->dropColumn(['business_type', 'booking_settings']);
+        });
+    }
+};

@@ -39,16 +39,41 @@
         'club_stamps' => 10,
     ];
 
+    // En vivo: servicios y horario reales del panel (Barbería → Servicios / Horario). Sin servicios cargados se
+    // muestra el contenido de ejemplo de $mb y la reserva se avisa por WhatsApp.
+    $liveServices = $store->exists && $store->isBarbershop() ? $store->barberServices()->active()->get() : collect();
+    $live         = $liveServices->isNotEmpty();
+    $bookServices = $live ? $liveServices->map->toPublicArray()->values()->all() : $mb['services'];
+    if ($live) {
+        $displayHours = [];
+        foreach ($store->barberHours()->whereNull('staff_user_id')->get() as $h) {
+            $displayHours[$h->weekday][] = [$h->opens(), $h->closes()];
+        }
+    } else {
+        $displayHours = array_map(fn ($h) => $h ? [$h] : null, $mb['hours']);
+    }
+    $todayKey    = \App\Services\Barbershop\Availability::now()->format('Y-m-d');
+    $bookingBase = rtrim($store->exists ? $store->url : url('/tienda/' . $store->slug), '/') . '/reservas';
+    $bookingUrls = [
+        'days'     => $bookingBase . '/dias',
+        'slots'    => $bookingBase . '/horarios',
+        'store'    => $bookingBase,
+        'google'   => route('auth.google.redirect', ['store' => $store->slug]),
+        'complete' => route('tribio-pass.complete'),
+        'logout'   => route('customer.logout'),
+    ];
+
     $promo       = $mb['promo'];
-    $promoActive = $promo['active'] && now()->lt(\Illuminate\Support\Carbon::parse($promo['until']));
+    // La promo de ejemplo solo acompaña al catálogo de ejemplo; las promociones reales llegan con su módulo.
+    $promoActive = !$live && $promo['active'] && now()->lt(\Illuminate\Support\Carbon::parse($promo['until']));
     $logo        = $store->logo_path ? $store->logo_url : asset('clientes/majestic-barber/logo.png');
     $cover       = $store->cover_path ? $store->cover_url : null;
     $waDigits    = preg_replace('/[^0-9]/', '', $store->whatsapp_phone ?? '');
     $waBase      = $waDigits ? "https://wa.me/{$waDigits}" : null;
     $address     = trim(collect([$store->address, $store->city])->filter()->implode(', '));
     $dayNames    = [1 => 'Lunes', 2 => 'Martes', 3 => 'Miércoles', 4 => 'Jueves', 5 => 'Viernes', 6 => 'Sábado', 0 => 'Domingo'];
-    $today       = now()->dayOfWeek;
-    $todayHours  = $mb['hours'][$today] ?? null;
+    $today       = \App\Services\Barbershop\Availability::now()->dayOfWeek;
+    $todayHours  = $displayHours[$today] ?? null;
     // $allProducts llega paginado: se toman sus productos, no el arreglo del paginador.
     $pageItems   = $allProducts instanceof \Illuminate\Pagination\AbstractPaginator ? $allProducts->getCollection() : collect($allProducts ?? []);
     $products    = collect($featuredProducts ?? [])->isNotEmpty() ? collect($featuredProducts) : $pageItems;
@@ -349,6 +374,9 @@
         .who > span { flex: 1; min-width: 0; }
         .who > span span { white-space: nowrap; }
         .who button { margin-left: auto; color: var(--muted); font-size: 12px; text-decoration: underline; }
+        .done { text-align: center; margin-bottom: 16px; color: var(--silver); font-size: 15px; }
+        .done-ico { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; background: rgba(52,211,153,.12); color: #34d399; }
+        .done-ico svg { width: 32px; height: 32px; }
         .empty { text-align: center; color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 14px; font-size: 14px; }
 
         .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
@@ -411,7 +439,7 @@
             </div>
             <div class="chips">
                 @if($todayHours)
-                    <span class="chip"><i class="dot"></i> Hoy abierto · {{ $fmtHour($todayHours[0]) }} – {{ $fmtHour($todayHours[1]) }}</span>
+                    <span class="chip"><i class="dot"></i> Hoy abierto · {{ $fmtHour($todayHours[0][0]) }} – {{ $fmtHour(end($todayHours)[1]) }}</span>
                 @else
                     <span class="chip"><i class="dot off"></i> Hoy cerrado</span>
                 @endif
@@ -445,7 +473,7 @@
                 <div><b x-text="left.h"></b><span>Horas</span></div>
                 <div><b x-text="left.m"></b><span>Min</span></div>
             </div>
-            <button class="btn btn-white" @click="book('{{ $promo['service'] }}', true)">Reservar con esta promo</button>
+            <button class="btn btn-white" @click="book(@js($promo['service']), true)">Reservar con esta promo</button>
         </div>
     </div>
 </div>
@@ -460,7 +488,7 @@
             <p>Precios claros, sin sorpresas. Reservas con un anticipo y el resto lo pagas en la barbería.</p>
         </div>
         <div class="services">
-            @foreach($mb['services'] as $svc)
+            @foreach($bookServices as $svc)
                 <article class="svc reveal {{ !empty($svc['popular']) ? 'popular' : '' }}">
                     @if(!empty($svc['popular']))<span class="tag">Más pedido</span>@endif
                     <div class="ico"><svg><use href="#i-{{ $svc['icon'] }}"/></svg></div>
@@ -471,7 +499,7 @@
                             <div class="price">S/ {{ $svc['price'] }}</div>
                             <div class="sub"><span>{{ $svc['min'] }} min</span><span>Anticipo S/ {{ $svc['deposit'] }}</span></div>
                         </div>
-                        <button class="btn btn-blue btn-sm" @click="book('{{ $svc['id'] }}')">Reservar</button>
+                        <button class="btn btn-blue btn-sm" @click="book(@js($svc['id']))">Reservar</button>
                     </div>
                 </article>
             @endforeach
@@ -581,10 +609,10 @@
         <div class="visit">
             <div class="panel reveal">
                 @foreach($dayNames as $num => $name)
-                    @php $h = $mb['hours'][$num] ?? null; @endphp
+                    @php $h = $displayHours[$num] ?? null; @endphp
                     <div class="hours-row {{ $num === $today ? 'today' : '' }}">
                         <span>{{ $name }}{{ $num === $today ? ' (hoy)' : '' }}</span>
-                        <span>{{ $h ? $fmtHour($h[0]) . ' – ' . $fmtHour($h[1]) : 'Cerrado' }}</span>
+                        <span>{{ $h ? collect($h)->map(fn ($w) => $fmtHour($w[0]) . ' – ' . $fmtHour($w[1]))->implode(' · ') : 'Cerrado' }}</span>
                     </div>
                 @endforeach
                 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:22px">
@@ -652,7 +680,7 @@
                 <p class="label">Día</p>
                 <div class="days">
                     <template x-for="d in days" :key="d.key">
-                        <button class="day" :class="date === d.key && 'sel'" :disabled="!d.open" @click="date = d.key; time = null">
+                        <button class="day" :class="date === d.key && 'sel'" :disabled="!dayOpen(d)" @click="date = d.key; time = null">
                             <span x-text="d.dow"></span><b x-text="d.num"></b><span x-text="d.mon"></span>
                         </button>
                     </template>
@@ -663,8 +691,9 @@
                         <button class="slot" :class="time === t && 'sel'" @click="time = t" x-text="fmt(t)"></button>
                     </template>
                 </div>
-                <div class="empty" x-show="date && !slots.length">No quedan turnos este día. Prueba con otro.</div>
-                <div class="empty" x-show="!date">Elige un día para ver los turnos libres.</div>
+                <div class="empty" x-show="loading">Buscando turnos libres…</div>
+                <div class="empty" x-show="!loading && date && !slots.length">No quedan turnos este día. Prueba con otro.</div>
+                <div class="empty" x-show="!loading && !date">No hay turnos libres en los próximos días. Escríbenos por WhatsApp.</div>
             </div>
 
             {{-- Paso 3: resumen + cuenta. Los términos se aceptan UNA vez, al crear/completar el Tribio Pass; nunca por reserva. --}}
@@ -732,19 +761,38 @@
                     </div>
                 </div>
             </div>
+
+            {{-- Paso 4: reserva registrada en la agenda de la barbería --}}
+            <div x-show="step === 4" x-cloak>
+                <div class="done">
+                    <span class="done-ico"><svg><use href="#i-check"/></svg></span>
+                    <p x-show="booked?.status === 'confirmed'">Te esperamos. Te avisaremos por WhatsApp antes de tu cita.</p>
+                    <p x-show="booked?.status === 'pending_payment'">Tu turno está apartado. Paga el anticipo para confirmarlo.</p>
+                </div>
+                <div class="summary">
+                    <div><span>Servicio</span><span x-text="booked?.service"></span></div>
+                    <div><span>Fecha</span><span x-text="booked ? dateLabel(booked.date) : ''"></span></div>
+                    <div><span>Hora</span><span x-text="booked ? fmt(booked.time) : ''"></span></div>
+                    <div class="total" x-show="booked?.deposit > 0"><span>Anticipo</span><span x-text="'S/ ' + booked?.deposit"></span></div>
+                    <div><span>Pagas en la barbería</span><span x-text="booked ? 'S/ ' + +(booked.price - booked.deposit).toFixed(2) : ''"></span></div>
+                </div>
+            </div>
+
+            <p class="err" x-show="error && mode() !== 'complete'" x-text="error" style="margin-top:12px"></p>
         </div>
 
         <div class="sheet-foot">
-            <button class="btn btn-ghost" x-show="step > 1" @click="step--">Atrás</button>
+            <button class="btn btn-ghost" x-show="step > 1 && step < 4" @click="step--; error = ''">Atrás</button>
             <button class="btn btn-blue" x-show="step < 3" :disabled="!canNext()" :class="!canNext() && 'is-off'" @click="canNext() && step++">Continuar</button>
             <button class="btn btn-blue" x-show="step === 3 && mode() === 'complete'" :disabled="!canComplete() || saving" :class="(!canComplete() || saving) && 'is-off'" @click="complete()">
                 <span x-text="saving ? 'Guardando…' : 'Guardar y continuar'"></span>
             </button>
-            <button class="btn btn-blue" x-show="step === 3 && mode() === 'ready'" @click="send()">
-                <svg><use href="#i-wa"/></svg> Confirmar reserva
+            <button class="btn btn-blue" x-show="step === 3 && mode() === 'ready'" :disabled="saving" :class="saving && 'is-off'" @click="confirm()">
+                <svg><use href="#i-check"/></svg> <span x-text="saving ? 'Reservando…' : 'Confirmar reserva'"></span>
             </button>
+            <button class="btn btn-blue" x-show="step === 4" @click="open = false">Listo</button>
             @unless($googleReady)
-                <button class="btn btn-blue" x-show="step === 3 && mode() === 'guest'" @click="send()">
+                <button class="btn btn-blue" x-show="step === 3 && mode() === 'guest'" @click="sendWhatsapp(service())">
                     <svg><use href="#i-wa"/></svg> Enviar por WhatsApp
                 </button>
             @endunless
@@ -754,38 +802,43 @@
 
 <script>
     function majestic() {
-        const services = @json($mb['services']);
-        const hours = @json($mb['hours']);
+        const services = @json($bookServices);
+        const sampleHours = @json($mb['hours']);
+        const live = @json($live);
+        const today = @json($todayKey);
         const promo = @json($promoActive ? $promo : null) || {};
         const wa = @json($waDigits);
         const storeName = @json($store->name);
-        const googleUrl = @json(route('auth.google.redirect', ['store' => $store->slug]));
-        const completeUrl = @json(route('tribio-pass.complete'));
-        const logoutUrl = @json(route('customer.logout'));
+        const urls = @json($bookingUrls);
         const PENDING = 'mb_pending_booking';
         const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
         const MON = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
         const pad = n => String(n).padStart(2, '0');
         const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+        const csrf = () => document.querySelector('meta[name=csrf-token]').content;
+        const getJson = async url => { const r = await fetch(url, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error(r.status); return r.json(); };
 
         return {
             open: false, step: 1, sel: null, usePromo: false, date: null, time: null,
             customer: @json($customer),
             name: '', phone: '', acceptPrivacy: false, acceptWa: false, acceptPromos: false,
-            saving: false, error: '',
+            saving: false, error: '', loading: false, slotList: [], dayCounts: {}, booked: null,
             services, promo, days: [], left: { d: null, h: null, m: null },
 
             init() {
-                const now = new Date();
+                // Días desde "hoy" en la hora de la barbería (no la del teléfono del cliente).
+                const [y, mo, da] = today.split('-').map(Number);
                 for (let i = 0; i < 14; i++) {
-                    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-                    this.days.push({ key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, dow: i === 0 ? 'Hoy' : DOW[d.getDay()], num: d.getDate(), mon: MON[d.getMonth()], open: !!hours[d.getDay()], day: d.getDay(), date: d });
+                    const d = new Date(y, mo - 1, da + i);
+                    this.days.push({ key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, dow: i === 0 ? 'Hoy' : DOW[d.getDay()], num: d.getDate(), mon: MON[d.getMonth()], day: d.getDay(), date: d });
                 }
                 if (promo.until) { this.tick(); setInterval(() => this.tick(), 30000); }
                 if (this.customer) {
                     this.name = this.customer.name || '';
                     this.phone = (this.customer.phone || '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '');
                 }
+                this.$watch('date', () => this.loadSlots());
+                this.$watch('sel', () => this.loadDays());
                 this.resumePending();
                 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
                 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
@@ -796,60 +849,93 @@
                 this.left = { d: Math.floor(ms / 864e5), h: pad(Math.floor(ms / 36e5) % 24), m: pad(Math.floor(ms / 6e4) % 60) };
             },
             book(id = null, withPromo = false) {
+                this.booked = null; this.error = '';
                 this.sel = id; this.usePromo = withPromo && id === promo.service;
                 this.step = id ? 2 : 1; this.time = null;
-                this.date = this.date || (this.days.find(d => d.open && this.slotsFor(d).length) || {}).key || null;
                 this.open = true;
+                if (id) this.loadDays();
             },
             service() { return this.services.find(s => s.id === this.sel); },
             priceOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service) ? promo.price : s.price; },
-            slotsFor(d) {
-                const h = hours[d.day]; const s = this.service();
-                if (!h) return [];
-                const dur = s ? s.min : 30, out = [], now = new Date();
-                const isToday = d.date.toDateString() === now.toDateString();
-                const nowMin = now.getHours() * 60 + now.getMinutes() + 30;
-                for (let m = toMin(h[0]); m + dur <= toMin(h[1]); m += 30) {
+
+            // ── Disponibilidad: en vivo desde la agenda real; en modo muestra, calculada con el horario de ejemplo ──
+            dayOpen(d) { return live ? (this.dayCounts[d.key] ?? 0) > 0 : !!sampleHours[d.day]; },
+            async loadDays() {
+                if (!this.sel) return;
+                if (!live) { this.pickDay(); return; }
+                this.loading = true;
+                try {
+                    const data = await getJson(`${urls.days}?servicio=${this.sel}`);
+                    this.dayCounts = Object.fromEntries(data.days.map(d => [d.date, d.slots]));
+                } catch (e) { this.error = 'No pudimos cargar los horarios. Revisa tu conexión.'; }
+                this.loading = false;
+                this.pickDay();
+            },
+            pickDay() {
+                if (this.date && this.days.find(d => d.key === this.date && this.dayOpen(d))) { this.loadSlots(); return; }
+                this.date = (this.days.find(d => this.dayOpen(d)) || {}).key || null;
+            },
+            async loadSlots() {
+                this.slotList = [];
+                if (!this.sel || !this.date) return;
+                if (!live) { this.slotList = this.sampleSlots(); return; }
+                this.loading = true;
+                try {
+                    const data = await getJson(`${urls.slots}?servicio=${this.sel}&fecha=${this.date}`);
+                    if (data.date === this.date) this.slotList = data.slots;
+                } catch (e) { this.error = 'No pudimos cargar los horarios. Revisa tu conexión.'; }
+                this.loading = false;
+            },
+            sampleSlots() {
+                const d = this.days.find(x => x.key === this.date); const h = d && sampleHours[d.day]; const s = this.service();
+                if (!h || !s) return [];
+                const out = [], now = new Date(), isToday = d.key === today, nowMin = now.getHours() * 60 + now.getMinutes() + 60;
+                for (let m = toMin(h[0]); m + s.min <= toMin(h[1]); m += 30) {
                     if (isToday && m < nowMin) continue;
                     out.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
                 }
                 return out;
             },
-            get slots() { const d = this.days.find(x => x.key === this.date); return d ? this.slotsFor(d) : []; },
+            get slots() { return this.slotList; },
+
             fmt(t) { let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return `${h}:${pad(m)} ${ap}`; },
-            dateLabel() { const d = this.days.find(x => x.key === this.date); return d ? d.date.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }) : ''; },
+            dateLabel(key = this.date) { const d = this.days.find(x => x.key === key); return d ? d.date.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }) : key; },
             phoneOk() { return /^9\d{8}$/.test(this.phone); },
             prettyPhone(p) { const d = (p || '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, ''); return d.length === 9 ? `+51 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : (p || ''); },
             canNext() { return this.step === 1 ? !!this.sel : !!(this.date && this.time); },
 
             // guest → nuevo cliente (crea su Tribio Pass con Google) · complete → primera vez (celular + términos, una sola vez) · ready → reserva directa
             mode() { return !this.customer ? 'guest' : (this.customer.profile_complete ? 'ready' : 'complete'); },
-            title() { return this.step === 1 ? 'Elige tu servicio' : this.step === 2 ? 'Elige día y hora' : ({ guest: 'Crea tu cuenta', complete: 'Completa tu cuenta', ready: 'Confirma tu reserva' })[this.mode()]; },
+            title() {
+                if (this.step === 4) return this.booked?.status === 'confirmed' ? '¡Cita confirmada!' : '¡Turno separado!';
+                return this.step === 1 ? 'Elige tu servicio' : this.step === 2 ? 'Elige día y hora' : ({ guest: 'Crea tu cuenta', complete: 'Completa tu cuenta', ready: 'Confirma tu reserva' })[this.mode()];
+            },
             canComplete() { return this.name.length >= 3 && this.phoneOk() && (this.customer?.terms_accepted || this.acceptPrivacy); },
 
             // La reserva elegida sobrevive al ida y vuelta con Google.
             goGoogle() {
                 sessionStorage.setItem(PENDING, JSON.stringify({ sel: this.sel, usePromo: this.usePromo, date: this.date, time: this.time }));
-                window.location.href = googleUrl;
+                window.location.href = urls.google;
             },
-            resumePending() {
+            async resumePending() {
                 let p = null;
                 try { p = JSON.parse(sessionStorage.getItem(PENDING) || 'null'); } catch (e) {}
                 if (!p || !this.customer) return;
                 sessionStorage.removeItem(PENDING);
-                this.sel = p.sel; this.usePromo = !!p.usePromo; this.date = p.date;
-                this.time = this.slots.includes(p.time) ? p.time : null;
-                this.step = !this.sel ? 1 : (this.time ? 3 : 2);
-                this.open = true;
                 if (new URLSearchParams(location.search).has('tribio_pass_login')) history.replaceState(null, '', location.pathname + location.hash);
+                if (!this.services.find(s => s.id === p.sel)) return;
+                this.sel = p.sel; this.usePromo = !!p.usePromo; this.open = true; this.step = 2;
+                await this.loadDays();
+                this.date = p.date; await this.loadSlots();
+                if (this.slots.includes(p.time)) { this.time = p.time; this.step = 3; }
             },
             async complete() {
                 if (!this.canComplete() || this.saving) return;
                 this.saving = true; this.error = '';
                 try {
-                    const res = await fetch(completeUrl, {
+                    const res = await fetch(urls.complete, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content },
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() },
                         body: JSON.stringify({ name: this.name, phone: this.phone, terms: this.acceptPrivacy ? 1 : 0, whatsapp: this.acceptWa ? 1 : 0, marketing: this.acceptPromos ? 1 : 0 }),
                     });
                     const data = await res.json().catch(() => ({}));
@@ -860,12 +946,36 @@
                 } finally { this.saving = false; }
             },
             async logout() {
-                await fetch(logoutUrl, { method: 'POST', headers: { 'Accept': 'application/json' } }).catch(() => {});
+                await fetch(urls.logout, { method: 'POST', headers: { 'Accept': 'application/json' } }).catch(() => {});
                 this.customer = null; this.name = ''; this.phone = '';
             },
-            send() {
+
+            // ── Reservar: en vivo queda registrada en la agenda; en modo muestra se avisa por WhatsApp ──
+            async confirm() {
                 const s = this.service();
-                if (!s || !this.time) return;
+                if (!s || !this.time || this.saving) return;
+                if (!live) { this.sendWhatsapp(s); return; }
+                this.saving = true; this.error = '';
+                try {
+                    const res = await fetch(urls.store, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() },
+                        body: JSON.stringify({ servicio: s.id, fecha: this.date, hora: this.time }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.status === 401) { this.customer = null; return; }
+                    if (res.status === 409) { this.customer = { ...this.customer, profile_complete: false }; return; }
+                    if (!res.ok) {
+                        this.error = data.message || 'No pudimos reservar. Intenta de nuevo.';
+                        if (data.code === 'slot') { this.time = null; this.step = 2; await this.loadDays(); }
+                        return;
+                    }
+                    this.booked = data.appointment; this.step = 4;
+                } catch (e) {
+                    this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.';
+                } finally { this.saving = false; }
+            },
+            sendWhatsapp(s) {
                 const who = this.customer?.profile_complete ? [`• Nombre: ${this.customer.name}`, `• Celular: ${this.prettyPhone(this.customer.phone)}`] : [];
                 const msg = [
                     `Hola ${storeName} 👑, quiero reservar:`,
@@ -873,7 +983,6 @@
                     `• Fecha: ${this.dateLabel()}`,
                     `• Hora: ${this.fmt(this.time)}`,
                     ...who,
-                    `Anticipo para separar: S/ ${s.deposit}.`,
                 ].join('\n');
                 if (!wa) { alert('Pronto podrás reservar en línea. Mientras tanto, acércate a la barbería.'); return; }
                 window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
