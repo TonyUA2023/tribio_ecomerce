@@ -1,0 +1,764 @@
+{{--
+    MAJESTIC BARBER — diseño exclusivo (primer cliente del vertical Barberías).
+    Se activa con la tienda de slug "majestic-barber" y build_mode = custom_code.
+
+    Mientras no existan los módulos de barbería (servicios, citas, promociones, horarios),
+    el contenido vive en el bloque $mb de abajo. DATOS DE EJEMPLO: precios, horario y
+    promoción deben confirmarse con el cliente. Cuando existan las tablas, $mb se reemplaza
+    por los datos del panel sin tocar el diseño.
+--}}
+@php
+    $mb = [
+        'tagline'  => 'Tu estilo, a la altura de un rey',
+        'intro'    => 'Cortes, degradados y barba con técnica de precisión. Reserva tu turno en un minuto y llega directo a tu silla.',
+        'services' => [
+            ['id' => 'clasico',     'name' => 'Corte clásico',       'desc' => 'Tijera y máquina, lavado y peinado con producto.',        'min' => 40, 'price' => 30, 'deposit' => 10, 'icon' => 'scissors'],
+            ['id' => 'degradado',   'name' => 'Degradado / Fade',    'desc' => 'Low, mid o high fade con acabado a navaja.',              'min' => 45, 'price' => 35, 'deposit' => 10, 'icon' => 'clipper'],
+            ['id' => 'corte_barba', 'name' => 'Corte + Barba',       'desc' => 'El combo completo: corte, perfilado y toalla caliente.',  'min' => 60, 'price' => 45, 'deposit' => 15, 'icon' => 'crown', 'popular' => true],
+            ['id' => 'barba',       'name' => 'Perfilado de barba',  'desc' => 'Diseño, rebaje y aceite hidratante.',                     'min' => 30, 'price' => 25, 'deposit' => 10, 'icon' => 'beard'],
+            ['id' => 'navaja',      'name' => 'Afeitado a navaja',   'desc' => 'Ritual con toalla caliente, espuma y bálsamo.',           'min' => 30, 'price' => 25, 'deposit' => 10, 'icon' => 'razor'],
+            ['id' => 'nino',        'name' => 'Corte niño',          'desc' => 'Hasta 12 años, con paciencia y buen estilo.',             'min' => 30, 'price' => 20, 'deposit' => 5,  'icon' => 'scissors'],
+        ],
+        // Banner bajo la portada: solo se muestra si 'active' es true y no ha vencido.
+        'promo' => [
+            'active'  => true,
+            'kicker'  => 'Promo de lanzamiento',
+            'title'   => 'Corte + Barba',
+            'text'    => 'Válido de lunes a jueves. Reserva en línea y asegura tu turno.',
+            'old'     => 45,
+            'price'   => 35,
+            'service' => 'corte_barba',
+            'until'   => '2027-01-31 23:59:59',
+        ],
+        // 0 = domingo … 6 = sábado. null = cerrado.
+        'hours' => [
+            1 => ['10:00', '21:00'], 2 => ['10:00', '21:00'], 3 => ['10:00', '21:00'],
+            4 => ['10:00', '21:00'], 5 => ['10:00', '22:00'], 6 => ['09:00', '22:00'],
+            0 => ['10:00', '16:00'],
+        ],
+        'club_stamps' => 10,
+    ];
+
+    $promo       = $mb['promo'];
+    $promoActive = $promo['active'] && now()->lt(\Illuminate\Support\Carbon::parse($promo['until']));
+    $logo        = $store->logo_path ? $store->logo_url : asset('clientes/majestic-barber/logo.png');
+    $cover       = $store->cover_path ? $store->cover_url : null;
+    $waDigits    = preg_replace('/[^0-9]/', '', $store->whatsapp_phone ?? '');
+    $waBase      = $waDigits ? "https://wa.me/{$waDigits}" : null;
+    $address     = trim(collect([$store->address, $store->city])->filter()->implode(', '));
+    $dayNames    = [1 => 'Lunes', 2 => 'Martes', 3 => 'Miércoles', 4 => 'Jueves', 5 => 'Viernes', 6 => 'Sábado', 0 => 'Domingo'];
+    $today       = now()->dayOfWeek;
+    $todayHours  = $mb['hours'][$today] ?? null;
+    $products    = ($featuredProducts ?? collect())->isNotEmpty() ? $featuredProducts : ($allProducts ?? collect());
+    $products    = collect($products)->take(8);
+    $gallery     = collect($galleryItems ?? [])->take(8);
+    $fmtHour     = fn (string $h) => \Illuminate\Support\Carbon::createFromFormat('H:i', $h)->format('g:i a');
+@endphp
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{ $store->name }} — Barbería · Reserva tu cita en línea</title>
+    <meta name="description" content="{{ $store->description ?: $mb['intro'] }}">
+    <meta name="theme-color" content="#0f1115">
+    <meta property="og:title" content="{{ $store->name }} — {{ $mb['tagline'] }}">
+    <meta property="og:description" content="{{ $mb['intro'] }}">
+    <meta property="og:image" content="{{ $logo }}">
+    <link rel="icon" href="{{ $store->favicon_path ? asset('storage/' . $store->favicon_path) : $logo }}">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=Roboto+Slab:wght@400;600&display=swap" rel="stylesheet">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <style>
+        :root {
+            --bg: #0f1115; --bg-2: #14171c; --card: #191d23; --card-2: #1f242b; --line: #2a3039;
+            --text: #e9edf2; --muted: #9aa4b0; --silver: #c9d0d9;
+            --blue: #2b6fa8; --blue-2: #4a95d6; --blue-deep: #0c3c60;
+            --radius: 18px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html { scroll-behavior: smooth; }
+        body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; -webkit-font-smoothing: antialiased; }
+        a { color: inherit; text-decoration: none; }
+        img { max-width: 100%; display: block; }
+        button { font: inherit; cursor: pointer; border: 0; background: none; color: inherit; }
+        [x-cloak] { display: none !important; }
+
+        .wrap { width: min(1180px, 100% - 40px); margin-inline: auto; }
+        .display { font-family: 'Bebas Neue', sans-serif; letter-spacing: .02em; line-height: .92; font-weight: 400; }
+        .slab { font-family: 'Roboto Slab', serif; }
+        .metal { background: linear-gradient(180deg, #8cc3f0 0%, #4a95d6 30%, #2b6fa8 60%, #0c3c60 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .silver { background: linear-gradient(180deg, #f2f5f8 0%, #aeb7c2 55%, #6b7480 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--blue-2); }
+        .kicker svg { width: 16px; height: 16px; }
+        .section { padding: 96px 0; }
+        .section-head { text-align: center; max-width: 640px; margin: 0 auto 48px; }
+        .section-head h2 { font-size: clamp(44px, 6vw, 68px); margin: 10px 0 12px; }
+        .section-head p { color: var(--muted); }
+
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 26px; border-radius: 999px; font-weight: 700; font-size: 15px; transition: transform .15s ease, box-shadow .2s ease, background .2s ease; white-space: nowrap; }
+        .btn svg { width: 18px; height: 18px; }
+        .btn-blue { background: linear-gradient(180deg, var(--blue-2), var(--blue)); color: #fff; box-shadow: 0 10px 30px -10px rgba(74,149,214,.7), inset 0 1px 0 rgba(255,255,255,.25); }
+        .btn-blue:hover { transform: translateY(-2px); box-shadow: 0 16px 36px -10px rgba(74,149,214,.85), inset 0 1px 0 rgba(255,255,255,.25); }
+        .btn-ghost { border: 1px solid var(--line); background: rgba(255,255,255,.03); }
+        .btn-ghost:hover { border-color: var(--blue-2); }
+        .btn-sm { height: 42px; padding: 0 18px; font-size: 14px; }
+
+        /* Header */
+        .header { position: sticky; top: 0; z-index: 40; backdrop-filter: blur(14px); background: rgba(15,17,21,.78); border-bottom: 1px solid rgba(255,255,255,.05); }
+        .header .wrap { display: flex; align-items: center; justify-content: space-between; height: 72px; gap: 20px; }
+        .brand { display: flex; align-items: center; gap: 12px; }
+        .brand img { width: 46px; height: 46px; border-radius: 12px; object-fit: cover; box-shadow: 0 0 0 1px var(--line); }
+        .brand b { font-family: 'Bebas Neue'; font-size: 26px; letter-spacing: .06em; line-height: 1; display: block; }
+        .brand small { font-family: 'Roboto Slab'; color: var(--muted); font-size: 12px; letter-spacing: .12em; }
+        .nav { display: flex; gap: 28px; font-size: 14px; font-weight: 600; color: var(--muted); }
+        .nav a:hover { color: var(--text); }
+        @media (max-width: 900px) { .nav { display: none; } }
+
+        /* Hero */
+        .hero { position: relative; overflow: hidden; padding: 72px 0 120px; isolation: isolate; }
+        .hero::before { content: ""; position: absolute; inset: 0; z-index: -2;
+            background:
+                radial-gradient(900px 500px at 78% 30%, rgba(43,111,168,.28), transparent 60%),
+                radial-gradient(700px 500px at 10% 90%, rgba(12,60,96,.45), transparent 60%),
+                linear-gradient(180deg, #1a1e25 0%, var(--bg) 100%);
+            -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent); mask-image: linear-gradient(180deg, #000 70%, transparent); }
+        .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .07;
+            background-image: repeating-linear-gradient(115deg, #fff 0 1px, transparent 1px 7px); mask-image: linear-gradient(180deg, #000, transparent 85%); }
+        .hero.has-cover::before { background: linear-gradient(90deg, rgba(15,17,21,.96) 0%, rgba(15,17,21,.75) 50%, rgba(15,17,21,.45) 100%), var(--cover) center/cover no-repeat; }
+        .hero-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 48px; align-items: center; }
+        .hero h1 { font-size: clamp(76px, 12vw, 156px); }
+        .hero h1 .slab { display: block; font-size: .38em; letter-spacing: .1em; margin-top: 6px; font-weight: 400; }
+        .hero .tagline { font-size: clamp(20px, 2.4vw, 26px); font-weight: 700; margin: 26px 0 12px; }
+        .hero .intro { color: var(--muted); max-width: 520px; font-size: 17px; }
+        .hero-ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 34px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+        .chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,.04); border: 1px solid var(--line); font-size: 13px; color: var(--silver); }
+        .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 4px rgba(52,211,153,.15); }
+        .chip .dot.off { background: #f87171; box-shadow: 0 0 0 4px rgba(248,113,113,.15); }
+        .hero-art { position: relative; justify-self: center; width: min(440px, 100%); aspect-ratio: 1; }
+        .hero-art .ring { position: absolute; inset: -6%; border-radius: 50%; border: 1px dashed rgba(74,149,214,.35); animation: spin 60s linear infinite; }
+        .hero-art .ring.r2 { inset: -14%; border-style: solid; border-color: rgba(255,255,255,.05); animation-duration: 90s; animation-direction: reverse; }
+        .hero-art .glow { position: absolute; inset: 10%; border-radius: 50%; background: radial-gradient(circle, rgba(74,149,214,.45), transparent 70%); filter: blur(30px); }
+        .hero-art img { position: relative; width: 100%; height: 100%; object-fit: cover; border-radius: 32px; box-shadow: 0 40px 80px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.06); }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @media (max-width: 900px) {
+            .hero { padding: 40px 0 90px; text-align: center; }
+            .hero-grid { grid-template-columns: 1fr; }
+            .hero-art { order: -1; width: min(200px, 56%); }
+            .hero .intro { margin-inline: auto; }
+            .hero-ctas, .chips { justify-content: center; }
+        }
+
+        /* Promo banner (bajo la portada) */
+        .promo-wrap { position: relative; z-index: 2; margin-top: -64px; }
+        .promo { position: relative; overflow: hidden; border-radius: 26px; padding: 34px 40px; display: grid; grid-template-columns: auto 1fr auto; gap: 32px; align-items: center;
+            background: linear-gradient(120deg, #0c3c60 0%, #1d5a8c 45%, #2b6fa8 100%); box-shadow: 0 30px 60px -25px rgba(43,111,168,.75), inset 0 1px 0 rgba(255,255,255,.18); }
+        .promo::before { content: ""; position: absolute; right: -40px; top: -60%; width: 220px; height: 220%; transform: rotate(18deg); opacity: .16;
+            background: repeating-linear-gradient(180deg, #fff 0 22px, #c0392b 22px 44px, #fff 44px 66px, #0c3c60 66px 88px); }
+        .promo::after { content: ""; position: absolute; inset: 0; background: radial-gradient(500px 200px at 20% 0%, rgba(255,255,255,.18), transparent 70%); pointer-events: none; }
+        .promo > * { position: relative; z-index: 1; }
+        .promo-badge { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; text-align: center; background: #fff; color: var(--blue-deep); box-shadow: 0 10px 30px rgba(0,0,0,.35); transform: rotate(-8deg); }
+        .promo-badge b { font-family: 'Bebas Neue'; font-size: 40px; line-height: .9; display: block; }
+        .promo-badge span { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+        .promo h3 { font-size: clamp(38px, 5vw, 56px); }
+        .promo .kicker { color: #cfe6fb; }
+        .promo p { color: #dbe9f6; margin-top: 6px; }
+        .promo .prices { display: flex; align-items: baseline; gap: 14px; margin-top: 10px; }
+        .promo .prices s { color: #a9c6e0; font-size: 18px; }
+        .promo .prices strong { font-family: 'Bebas Neue'; font-size: 44px; line-height: 1; }
+        .countdown { display: flex; gap: 8px; margin-bottom: 14px; justify-content: center; }
+        .countdown div { min-width: 58px; padding: 8px 6px; border-radius: 12px; background: rgba(0,0,0,.25); text-align: center; border: 1px solid rgba(255,255,255,.15); }
+        .countdown b { font-family: 'Bebas Neue'; font-size: 28px; line-height: 1; display: block; }
+        .countdown span { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #cfe6fb; }
+        .promo .btn-white { background: #fff; color: var(--blue-deep); box-shadow: 0 12px 30px -10px rgba(0,0,0,.5); }
+        .promo .btn-white:hover { transform: translateY(-2px); }
+        @media (max-width: 900px) {
+            .promo { grid-template-columns: 1fr; text-align: center; padding: 30px 22px; gap: 20px; }
+            .promo-badge { margin: 0 auto; width: 96px; height: 96px; }
+            .promo .prices { justify-content: center; }
+        }
+
+        /* Services */
+        .services { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+        @media (max-width: 1000px) { .services { grid-template-columns: repeat(2, 1fr); } }
+        @media (max-width: 640px) { .services { grid-template-columns: 1fr; } }
+        .svc { position: relative; padding: 26px; border-radius: var(--radius); background: linear-gradient(180deg, var(--card-2), var(--card)); border: 1px solid var(--line); display: flex; flex-direction: column; transition: transform .2s ease, border-color .2s ease; }
+        .svc:hover { transform: translateY(-4px); border-color: rgba(74,149,214,.55); }
+        .svc.popular { border-color: rgba(74,149,214,.6); box-shadow: 0 20px 50px -30px rgba(74,149,214,.8); }
+        .svc .tag { position: absolute; top: 18px; right: 18px; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; background: var(--blue); color: #fff; }
+        .svc .ico { width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center; background: rgba(74,149,214,.12); color: var(--blue-2); margin-bottom: 18px; }
+        .svc .ico svg { width: 28px; height: 28px; }
+        .svc h3 { font-size: 19px; font-weight: 800; }
+        .svc p { color: var(--muted); font-size: 14px; margin: 6px 0 18px; flex: 1; }
+        .svc .meta { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+        .svc .price { font-family: 'Bebas Neue'; font-size: 38px; line-height: 1; }
+        .svc .sub { font-size: 12px; color: var(--muted); display: flex; gap: 10px; margin-top: 4px; }
+
+        /* Steps */
+        .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; counter-reset: step; }
+        @media (max-width: 800px) { .steps { grid-template-columns: 1fr; } }
+        .step { padding: 28px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg-2); position: relative; }
+        .step::before { counter-increment: step; content: "0" counter(step); font-family: 'Bebas Neue'; font-size: 64px; line-height: 1; position: absolute; right: 22px; top: 14px; color: rgba(74,149,214,.18); }
+        .step h4 { font-size: 18px; margin-bottom: 6px; }
+        .step p { color: var(--muted); font-size: 14px; }
+
+        /* Club */
+        .club { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; padding: 48px; border-radius: 28px; border: 1px solid var(--line);
+            background: radial-gradient(600px 300px at 100% 0%, rgba(43,111,168,.25), transparent 60%), var(--bg-2); }
+        @media (max-width: 900px) { .club { grid-template-columns: 1fr; padding: 30px 22px; text-align: center; } }
+        .club h2 { font-size: clamp(44px, 6vw, 64px); margin: 10px 0 14px; }
+        .club p { color: var(--muted); }
+        .club ul { list-style: none; margin: 20px 0 28px; display: grid; gap: 10px; }
+        .club li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
+        .club li svg { flex: none; width: 20px; height: 20px; color: var(--blue-2); margin-top: 2px; }
+        @media (max-width: 900px) { .club li { justify-content: center; text-align: left; } }
+        .card-club { aspect-ratio: 1.6; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; justify-content: space-between;
+            background: linear-gradient(135deg, #1b2129 0%, #0f1318 60%), #111; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 40px 70px -35px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.08); position: relative; overflow: hidden; }
+        .card-club::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.07) 45%, transparent 60%); }
+        .card-club .top { display: flex; justify-content: space-between; align-items: center; }
+        .card-club .top img { width: 44px; height: 44px; border-radius: 10px; }
+        .stamps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+        .stamp { aspect-ratio: 1; border-radius: 50%; border: 1.5px dashed rgba(201,208,217,.3); display: grid; place-items: center; color: rgba(201,208,217,.25); }
+        .stamp.on { border: 0; background: linear-gradient(180deg, var(--blue-2), var(--blue-deep)); color: #fff; box-shadow: 0 6px 14px -6px rgba(74,149,214,.9); }
+        .stamp.gift { border-color: #e7c46a; color: #e7c46a; }
+        .stamp svg { width: 55%; height: 55%; }
+
+        /* Products */
+        .products { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+        @media (max-width: 1000px) { .products { grid-template-columns: repeat(2, 1fr); } }
+        .prod { border-radius: var(--radius); overflow: hidden; background: var(--card); border: 1px solid var(--line); transition: border-color .2s; }
+        .prod:hover { border-color: rgba(74,149,214,.55); }
+        .prod .img { aspect-ratio: 1; background: #fff; }
+        .prod .img img { width: 100%; height: 100%; object-fit: cover; }
+        .prod .body { padding: 14px 16px 18px; }
+        .prod h4 { font-size: 14px; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.9em; }
+        .prod .p { font-weight: 800; color: var(--blue-2); margin-top: 6px; }
+        .prod .p s { color: var(--muted); font-weight: 500; font-size: 13px; margin-left: 6px; }
+
+        /* Gallery */
+        .gallery { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 220px; gap: 12px; }
+        .gallery a:nth-child(1) { grid-row: span 2; grid-column: span 2; }
+        .gallery a { border-radius: 16px; overflow: hidden; background: var(--card); }
+        .gallery img { width: 100%; height: 100%; object-fit: cover; transition: transform .5s ease; }
+        .gallery a:hover img { transform: scale(1.05); }
+        @media (max-width: 800px) { .gallery { grid-template-columns: repeat(2, 1fr); grid-auto-rows: 160px; } }
+
+        /* Visit */
+        .visit { display: grid; grid-template-columns: 1fr 1.2fr; gap: 24px; }
+        @media (max-width: 900px) { .visit { grid-template-columns: 1fr; } }
+        .panel { padding: 30px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg-2); }
+        .hours-row { display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+        .hours-row:last-child { border-bottom: 0; }
+        .hours-row.today { color: var(--blue-2); font-weight: 700; }
+        .map { border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); min-height: 340px; background: var(--card); }
+        .map iframe { width: 100%; height: 100%; min-height: 340px; border: 0; filter: grayscale(.6) invert(.9) hue-rotate(180deg) contrast(.9); }
+
+        /* Footer */
+        footer { border-top: 1px solid var(--line); padding: 40px 0 110px; color: var(--muted); font-size: 14px; }
+        footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; align-items: center; }
+        footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
+        footer nav a:hover { color: var(--text); }
+        @media (min-width: 901px) { footer { padding-bottom: 40px; } }
+
+        /* Floating / mobile bar */
+        .mobile-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(15,17,21,.92); backdrop-filter: blur(12px); border-top: 1px solid var(--line); display: flex; gap: 10px; }
+        .mobile-bar .btn { flex: 1; height: 50px; }
+        .mobile-bar .wa { flex: none; width: 50px; padding: 0; border-radius: 50%; background: #25d366; color: #fff; }
+        @media (min-width: 901px) { .mobile-bar { display: none; } }
+        .wa-float { position: fixed; right: 24px; bottom: 24px; z-index: 45; width: 60px; height: 60px; border-radius: 50%; background: #25d366; color: #fff; display: grid; place-items: center; box-shadow: 0 14px 30px -8px rgba(37,211,102,.6); }
+        .wa-float svg { width: 30px; height: 30px; }
+        @media (max-width: 900px) { .wa-float { display: none; } }
+
+        /* Booking sheet */
+        .overlay { position: fixed; inset: 0; z-index: 60; background: rgba(5,7,10,.7); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .sheet { width: min(560px, 100%); max-height: 92vh; display: flex; flex-direction: column; border-radius: 24px; background: var(--bg-2); border: 1px solid var(--line); box-shadow: 0 40px 100px -20px rgba(0,0,0,.9); overflow: hidden; }
+        @media (max-width: 640px) { .overlay { padding: 0; align-items: flex-end; } .sheet { border-radius: 24px 24px 0 0; max-height: 94vh; } }
+        .sheet-head { padding: 20px 22px 16px; border-bottom: 1px solid var(--line); }
+        .sheet-head .row { display: flex; justify-content: space-between; align-items: center; }
+        .sheet-head h3 { font-size: 30px; }
+        .close { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.05); }
+        .progress { display: flex; gap: 6px; margin-top: 14px; }
+        .progress i { flex: 1; height: 4px; border-radius: 4px; background: var(--line); transition: background .3s; }
+        .progress i.on { background: var(--blue-2); }
+        .sheet-body { padding: 20px 22px; overflow-y: auto; flex: 1; }
+        .sheet-foot { padding: 16px 22px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: flex; gap: 10px; }
+        .sheet-foot .btn { flex: 1; }
+        .label { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 4px 0 12px; }
+        .opt { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); margin-bottom: 10px; transition: border-color .15s, background .15s; }
+        .opt:hover { border-color: rgba(74,149,214,.5); }
+        .opt.sel { border-color: var(--blue-2); background: rgba(74,149,214,.1); }
+        .opt b { display: block; font-size: 15px; }
+        .opt small { color: var(--muted); font-size: 13px; }
+        .opt .pr { font-family: 'Bebas Neue'; font-size: 26px; }
+        .days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 18px; scrollbar-width: none; }
+        .day { flex: none; width: 64px; padding: 10px 0; border-radius: 14px; text-align: center; border: 1px solid var(--line); background: var(--card); }
+        .day span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+        .day b { font-family: 'Bebas Neue'; font-size: 28px; line-height: 1.1; }
+        .day.sel { border-color: var(--blue-2); background: rgba(74,149,214,.14); }
+        .day:disabled { opacity: .35; cursor: not-allowed; }
+        .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+        @media (max-width: 420px) { .slots { grid-template-columns: repeat(3, 1fr); } }
+        .slot { padding: 11px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-weight: 600; font-size: 14px; }
+        .slot.sel { border-color: var(--blue-2); background: var(--blue); color: #fff; }
+        .field { margin-bottom: 14px; }
+        .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--silver); }
+        .field input { width: 100%; height: 50px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 14px; font: inherit; outline: none; }
+        .field input:focus { border-color: var(--blue-2); box-shadow: 0 0 0 4px rgba(74,149,214,.15); }
+        .phone { display: flex; }
+        .phone span { display: grid; place-items: center; padding: 0 14px; border: 1px solid var(--line); border-right: 0; border-radius: 12px 0 0 12px; background: var(--card-2); color: var(--muted); font-weight: 600; }
+        .phone input { border-radius: 0 12px 12px 0; }
+        .err { color: #f87171; font-size: 12px; margin-top: 6px; }
+        .check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--silver); margin-bottom: 12px; cursor: pointer; }
+        .check input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--blue-2); flex: none; }
+        .check a { color: var(--blue-2); text-decoration: underline; }
+        .summary { border-radius: 14px; background: var(--card); border: 1px solid var(--line); padding: 16px; margin: 6px 0 16px; font-size: 14px; }
+        .summary div { display: flex; justify-content: space-between; padding: 5px 0; }
+        .summary div span:first-child { color: var(--muted); }
+        .summary .total { border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 10px; font-weight: 800; color: var(--blue-2); }
+        .privacy-note { display: flex; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+        .privacy-note svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+        .empty { text-align: center; color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 14px; font-size: 14px; }
+
+        .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
+        .reveal.in { opacity: 1; transform: none; }
+        @media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; } .hero-art .ring { animation: none; } html { scroll-behavior: auto; } }
+    </style>
+</head>
+<body x-data="majestic()" x-init="init()" @keydown.escape.window="open = false">
+
+{{-- Íconos reutilizables --}}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-crown" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7.5l4.5 4 4.5-7 4.5 7 4.5-4-2 11H5l-2-11zM5 20h14v1.5H5z"/></symbol>
+    <symbol id="i-scissors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></symbol>
+    <symbol id="i-clipper" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="7" width="10" height="15" rx="3"/><path d="M6 3h12v4H6zM9 3V1.5M12 3V1.5M15 3V1.5M10 12h4"/></symbol>
+    <symbol id="i-beard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6c0 9 3.5 15 8 15s8-6 8-15"/><path d="M8 11c1.2-1 2.6-1.5 4-1.5s2.8.5 4 1.5M10 15h4"/></symbol>
+    <symbol id="i-razor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14l9-9 4 4-9 9H3z"/><path d="M14 11l6 6a2 2 0 01-3 3l-6-6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-12a7 7 0 0114 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 13h18M12 9v12M12 9S10.5 4 8 4.5 7 9 12 9zm0 0s1.5-5 4-4.5S17 9 12 9z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+    <symbol id="i-wa" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 01-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 00-.7.3 3 3 0 00-.9 2.2 5.2 5.2 0 001.1 2.7 11.8 11.8 0 004.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></symbol>
+</svg>
+
+{{-- ═══ Header ═══ --}}
+<header class="header">
+    <div class="wrap">
+        <a href="#inicio" class="brand" aria-label="{{ $store->name }}">
+            <img src="{{ $logo }}" alt="Logo {{ $store->name }}">
+            <span><b class="metal">MAJESTIC</b><small>BARBER</small></span>
+        </a>
+        <nav class="nav" aria-label="Secciones">
+            <a href="#servicios">Servicios</a>
+            <a href="#club">Club Majestic</a>
+            @if($products->isNotEmpty())<a href="#productos">Productos</a>@endif
+            @if($gallery->isNotEmpty())<a href="#galeria">Galería</a>@endif
+            <a href="#visitanos">Visítanos</a>
+        </nav>
+        <button class="btn btn-blue btn-sm" @click="book()">
+            <svg><use href="#i-cal"/></svg> Reservar
+        </button>
+    </div>
+</header>
+
+{{-- ═══ Portada ═══ --}}
+<section id="inicio" class="hero {{ $cover ? 'has-cover' : '' }}" @if($cover) style="--cover:url('{{ $cover }}')" @endif>
+    <div class="wrap hero-grid">
+        <div>
+            <span class="kicker"><svg><use href="#i-crown"/></svg> Barbería{{ $store->city ? ' · ' . $store->city : '' }}</span>
+            <h1 class="display">
+                <span class="metal">MAJESTIC</span>
+                <span class="slab silver">Barber</span>
+            </h1>
+            <p class="tagline">{{ $mb['tagline'] }}</p>
+            <p class="intro">{{ $store->description ?: $mb['intro'] }}</p>
+            <div class="hero-ctas">
+                <button class="btn btn-blue" @click="book()"><svg><use href="#i-cal"/></svg> Reservar mi cita</button>
+                <a href="#servicios" class="btn btn-ghost">Ver servicios y precios</a>
+            </div>
+            <div class="chips">
+                @if($todayHours)
+                    <span class="chip"><i class="dot"></i> Hoy abierto · {{ $fmtHour($todayHours[0]) }} – {{ $fmtHour($todayHours[1]) }}</span>
+                @else
+                    <span class="chip"><i class="dot off"></i> Hoy cerrado</span>
+                @endif
+                <span class="chip"><svg width="16" height="16"><use href="#i-clock"/></svg> Reserva en 1 minuto</span>
+                <span class="chip"><svg width="16" height="16"><use href="#i-shield"/></svg> Asegura tu turno con un pequeño anticipo</span>
+            </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+            <span class="ring r2"></span><span class="ring"></span><span class="glow"></span>
+            <img src="{{ $logo }}" alt="">
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Banner de promoción (justo debajo de la portada) ═══ --}}
+@if($promoActive)
+<div class="wrap promo-wrap reveal">
+    <div class="promo">
+        <div class="promo-badge">
+            <div><b>-{{ round((1 - $promo['price'] / $promo['old']) * 100) }}%</b><span>Promo</span></div>
+        </div>
+        <div>
+            <span class="kicker"><svg><use href="#i-crown"/></svg> {{ $promo['kicker'] }}</span>
+            <h3 class="display">{{ $promo['title'] }}</h3>
+            <p>{{ $promo['text'] }}</p>
+            <div class="prices"><s>S/ {{ $promo['old'] }}</s><strong>S/ {{ $promo['price'] }}</strong></div>
+        </div>
+        <div>
+            <div class="countdown" x-show="left.d !== null" x-cloak>
+                <div><b x-text="left.d"></b><span>Días</span></div>
+                <div><b x-text="left.h"></b><span>Horas</span></div>
+                <div><b x-text="left.m"></b><span>Min</span></div>
+            </div>
+            <button class="btn btn-white" @click="book('{{ $promo['service'] }}', true)">Reservar con esta promo</button>
+        </div>
+    </div>
+</div>
+@endif
+
+{{-- ═══ Servicios ═══ --}}
+<section id="servicios" class="section">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-scissors"/></svg> Servicios</span>
+            <h2 class="display">Elige tu <span class="metal">servicio</span></h2>
+            <p>Precios claros, sin sorpresas. Reservas con un anticipo y el resto lo pagas en la barbería.</p>
+        </div>
+        <div class="services">
+            @foreach($mb['services'] as $svc)
+                <article class="svc reveal {{ !empty($svc['popular']) ? 'popular' : '' }}">
+                    @if(!empty($svc['popular']))<span class="tag">Más pedido</span>@endif
+                    <div class="ico"><svg><use href="#i-{{ $svc['icon'] }}"/></svg></div>
+                    <h3>{{ $svc['name'] }}</h3>
+                    <p>{{ $svc['desc'] }}</p>
+                    <div class="meta">
+                        <div>
+                            <div class="price">S/ {{ $svc['price'] }}</div>
+                            <div class="sub"><span>{{ $svc['min'] }} min</span><span>Anticipo S/ {{ $svc['deposit'] }}</span></div>
+                        </div>
+                        <button class="btn btn-blue btn-sm" @click="book('{{ $svc['id'] }}')">Reservar</button>
+                    </div>
+                </article>
+            @endforeach
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Cómo funciona ═══ --}}
+<section class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="steps">
+            <div class="step reveal"><h4>Elige servicio y hora</h4><p>Ves en tiempo real los turnos libres y escoges el que te acomoda.</p></div>
+            <div class="step reveal"><h4>Asegura tu turno</h4><p>Un pequeño anticipo reserva tu silla. El resto lo pagas al terminar.</p></div>
+            <div class="step reveal"><h4>Llega y luce majestuoso</h4><p>Te confirmamos por WhatsApp y te recordamos cuándo te toca volver.</p></div>
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Club Majestic (fidelidad exclusiva) ═══ --}}
+<section id="club" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="club reveal">
+            <div>
+                <span class="kicker"><svg><use href="#i-crown"/></svg> Exclusivo</span>
+                <h2 class="display">Club <span class="metal">Majestic</span></h2>
+                <p>Nuestro club para clientes frecuentes. Entras por invitación de tu barbero o solicitándolo; cada visita suma a tu tarjeta.</p>
+                <ul>
+                    <li><svg><use href="#i-check"/></svg> Cada corte suma un sello a tu tarjeta digital.</li>
+                    <li><svg><use href="#i-check"/></svg> Al completar {{ $mb['club_stamps'] }} sellos, tu siguiente corte va por la casa.</li>
+                    <li><svg><use href="#i-check"/></svg> Beneficios y promociones solo para miembros.</li>
+                </ul>
+                @if($waBase)
+                    <a class="btn btn-ghost" target="_blank" rel="noopener" href="{{ $waBase }}?text={{ rawurlencode('Hola Majestic Barber 👑, quiero solicitar mi ingreso al Club Majestic.') }}">
+                        <svg><use href="#i-gift"/></svg> Quiero ser parte del club
+                    </a>
+                @endif
+            </div>
+            <div class="card-club" aria-hidden="true">
+                <div class="top">
+                    <div><b class="display metal" style="font-size:30px">CLUB MAJESTIC</b><div class="slab" style="font-size:12px;color:var(--muted);letter-spacing:.14em">TARJETA DE MIEMBRO</div></div>
+                    <img src="{{ $logo }}" alt="">
+                </div>
+                <div class="stamps">
+                    @for($i = 1; $i <= $mb['club_stamps']; $i++)
+                        <span class="stamp {{ $i <= 6 ? 'on' : '' }} {{ $i === $mb['club_stamps'] ? 'gift' : '' }}">
+                            <svg><use href="#i-{{ $i === $mb['club_stamps'] ? 'gift' : 'crown' }}"/></svg>
+                        </span>
+                    @endfor
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Productos (ecommerce existente) ═══ --}}
+@if($products->isNotEmpty())
+<section id="productos" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-crown"/></svg> Tienda</span>
+            <h2 class="display">Lleva el estilo <span class="metal">a casa</span></h2>
+            <p>Los productos que usamos en la silla, para mantener tu corte impecable.</p>
+        </div>
+        <div class="products">
+            @foreach($products as $product)
+                <a class="prod reveal" href="{{ route('store.product', [$store->slug, $product->slug]) }}">
+                    <div class="img"><img src="{{ $product->image_url }}" alt="{{ $product->name }}" loading="lazy"></div>
+                    <div class="body">
+                        <h4>{{ $product->name }}</h4>
+                        <div class="p">S/ {{ number_format((float) $product->price, 2) }}
+                            @if($product->compare_price && $product->compare_price > $product->price)<s>S/ {{ number_format((float) $product->compare_price, 2) }}</s>@endif
+                        </div>
+                    </div>
+                </a>
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
+{{-- ═══ Galería (fotos y videos del negocio) ═══ --}}
+@if($gallery->isNotEmpty())
+<section id="galeria" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-scissors"/></svg> Galería</span>
+            <h2 class="display">Nuestro <span class="metal">trabajo</span></h2>
+        </div>
+        <div class="gallery">
+            @foreach($gallery as $item)
+                <a class="reveal" href="{{ $item->link_url ?: $item->image_url }}" target="_blank" rel="noopener">
+                    <img src="{{ $item->image_url }}" alt="{{ $item->title ?: 'Trabajo de ' . $store->name }}" loading="lazy">
+                </a>
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
+{{-- ═══ Horario y ubicación ═══ --}}
+<section id="visitanos" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-pin"/></svg> Visítanos</span>
+            <h2 class="display">Horario y <span class="metal">ubicación</span></h2>
+        </div>
+        <div class="visit">
+            <div class="panel reveal">
+                @foreach($dayNames as $num => $name)
+                    @php $h = $mb['hours'][$num] ?? null; @endphp
+                    <div class="hours-row {{ $num === $today ? 'today' : '' }}">
+                        <span>{{ $name }}{{ $num === $today ? ' (hoy)' : '' }}</span>
+                        <span>{{ $h ? $fmtHour($h[0]) . ' – ' . $fmtHour($h[1]) : 'Cerrado' }}</span>
+                    </div>
+                @endforeach
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:22px">
+                    <button class="btn btn-blue btn-sm" @click="book()"><svg><use href="#i-cal"/></svg> Reservar</button>
+                    @if($address)
+                        <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query={{ urlencode($store->name . ' ' . $address) }}"><svg><use href="#i-pin"/></svg> Cómo llegar</a>
+                    @endif
+                </div>
+            </div>
+            <div class="map reveal">
+                @if($address)
+                    <iframe title="Mapa de {{ $store->name }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
+                            src="https://www.google.com/maps?q={{ urlencode($store->name . ' ' . $address) }}&output=embed"></iframe>
+                @else
+                    <div class="empty" style="height:100%;display:grid;place-items:center;border:0">La dirección se mostrará aquí en cuanto la registres en tu panel.</div>
+                @endif
+            </div>
+        </div>
+    </div>
+</section>
+
+<footer>
+    <div class="wrap">
+        <div>© {{ now()->year }} {{ $store->name }}{{ $address ? ' · ' . $address : '' }}</div>
+        <nav aria-label="Legal">
+            <a href="{{ route('legal.privacy') }}">Política de privacidad</a>
+            <a href="{{ route('legal.terms') }}">Términos y condiciones</a>
+            <a href="{{ route('legal.refunds') }}">Reembolsos</a>
+        </nav>
+    </div>
+</footer>
+
+@if($waBase)
+<a class="wa-float" href="{{ $waBase }}" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp"><svg><use href="#i-wa"/></svg></a>
+@endif
+<div class="mobile-bar">
+    <button class="btn btn-blue" @click="book()"><svg><use href="#i-cal"/></svg> Reservar mi cita</button>
+    @if($waBase)<a class="btn wa" href="{{ $waBase }}" target="_blank" rel="noopener" aria-label="WhatsApp"><svg><use href="#i-wa"/></svg></a>@endif
+</div>
+
+{{-- ═══ Reserva (interfaz final; mientras no exista el módulo de citas se envía por WhatsApp) ═══ --}}
+<div class="overlay" x-show="open" x-cloak x-transition.opacity @click.self="open = false" role="dialog" aria-modal="true" aria-labelledby="book-title">
+    <div class="sheet" x-show="open" x-transition>
+        <div class="sheet-head">
+            <div class="row">
+                <h3 id="book-title" class="display" x-text="['Elige tu servicio', 'Elige día y hora', 'Confirma tu reserva'][step - 1]"></h3>
+                <button class="close" @click="open = false" aria-label="Cerrar">✕</button>
+            </div>
+            <div class="progress"><i :class="step >= 1 && 'on'"></i><i :class="step >= 2 && 'on'"></i><i :class="step >= 3 && 'on'"></i></div>
+        </div>
+
+        <div class="sheet-body">
+            {{-- Paso 1: servicio --}}
+            <div x-show="step === 1">
+                <template x-for="s in services" :key="s.id">
+                    <button class="opt" :class="sel === s.id && 'sel'" @click="sel = s.id; usePromo = usePromo && s.id === promo.service">
+                        <span><b x-text="s.name"></b><small x-text="s.min + ' min · Anticipo S/ ' + s.deposit"></small></span>
+                        <span class="pr" x-text="'S/ ' + priceOf(s)"></span>
+                    </button>
+                </template>
+            </div>
+
+            {{-- Paso 2: día y hora --}}
+            <div x-show="step === 2">
+                <p class="label">Día</p>
+                <div class="days">
+                    <template x-for="d in days" :key="d.key">
+                        <button class="day" :class="date === d.key && 'sel'" :disabled="!d.open" @click="date = d.key; time = null">
+                            <span x-text="d.dow"></span><b x-text="d.num"></b><span x-text="d.mon"></span>
+                        </button>
+                    </template>
+                </div>
+                <p class="label">Hora</p>
+                <div class="slots" x-show="slots.length">
+                    <template x-for="t in slots" :key="t">
+                        <button class="slot" :class="time === t && 'sel'" @click="time = t" x-text="fmt(t)"></button>
+                    </template>
+                </div>
+                <div class="empty" x-show="date && !slots.length">No quedan turnos este día. Prueba con otro.</div>
+                <div class="empty" x-show="!date">Elige un día para ver los turnos libres.</div>
+            </div>
+
+            {{-- Paso 3: datos y consentimiento --}}
+            <div x-show="step === 3">
+                <div class="summary">
+                    <div><span>Servicio</span><span x-text="service()?.name"></span></div>
+                    <div><span>Fecha</span><span x-text="dateLabel()"></span></div>
+                    <div><span>Hora</span><span x-text="time ? fmt(time) : ''"></span></div>
+                    <div><span>Precio</span><span x-text="'S/ ' + priceOf(service())"></span></div>
+                    <div class="total"><span>Anticipo para reservar</span><span x-text="'S/ ' + (service()?.deposit ?? 0)"></span></div>
+                    <div><span>Pagas en la barbería</span><span x-text="'S/ ' + (priceOf(service()) - (service()?.deposit ?? 0))"></span></div>
+                </div>
+                <div class="field">
+                    <label for="bk-name">Nombre y apellido</label>
+                    <input id="bk-name" type="text" x-model.trim="name" autocomplete="name" maxlength="80">
+                </div>
+                <div class="field">
+                    <label for="bk-phone">Celular (WhatsApp)</label>
+                    <div class="phone"><span>+51</span><input id="bk-phone" type="tel" inputmode="numeric" maxlength="9" x-model="phone" @input="phone = phone.replace(/\D/g, '')" autocomplete="tel-national" placeholder="9XX XXX XXX"></div>
+                    <p class="err" x-show="phone.length && !phoneOk()">Ingresa un celular válido de 9 dígitos que empiece con 9.</p>
+                </div>
+                <label class="check"><input type="checkbox" x-model="acceptPrivacy">
+                    <span>He leído y acepto la <a href="{{ route('legal.privacy') }}" target="_blank">Política de privacidad</a> y los <a href="{{ route('legal.terms') }}" target="_blank">Términos y condiciones</a>. <b>(Obligatorio)</b></span>
+                </label>
+                <label class="check"><input type="checkbox" x-model="acceptWa">
+                    <span>Quiero recibir por WhatsApp la confirmación de mi cita y recordatorios. Puedo darme de baja cuando quiera.</span>
+                </label>
+                <label class="check"><input type="checkbox" x-model="acceptPromos">
+                    <span>Quiero recibir promociones de {{ $store->name }} (opcional).</span>
+                </label>
+                <p class="privacy-note"><svg><use href="#i-shield"/></svg> Solo usamos tu nombre y celular para gestionar tu cita. No los compartimos con terceros.</p>
+            </div>
+        </div>
+
+        <div class="sheet-foot">
+            <button class="btn btn-ghost" x-show="step > 1" @click="step--">Atrás</button>
+            <button class="btn btn-blue" x-show="step < 3" :disabled="!canNext()" :style="!canNext() && 'opacity:.45;cursor:not-allowed'" @click="canNext() && step++">Continuar</button>
+            <button class="btn btn-blue" x-show="step === 3" :disabled="!canSend()" :style="!canSend() && 'opacity:.45;cursor:not-allowed'" @click="send()">
+                <svg><use href="#i-wa"/></svg> Enviar reserva
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    function majestic() {
+        const services = @json($mb['services']);
+        const hours = @json($mb['hours']);
+        const promo = @json($promoActive ? $promo : null) || {};
+        const wa = @json($waDigits);
+        const storeName = @json($store->name);
+        const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+        const MON = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
+        const pad = n => String(n).padStart(2, '0');
+        const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+
+        return {
+            open: false, step: 1, sel: null, usePromo: false, date: null, time: null,
+            name: '', phone: '', acceptPrivacy: false, acceptWa: true, acceptPromos: false,
+            services, promo, days: [], left: { d: null, h: null, m: null },
+
+            init() {
+                const now = new Date();
+                for (let i = 0; i < 14; i++) {
+                    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+                    this.days.push({ key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, dow: i === 0 ? 'Hoy' : DOW[d.getDay()], num: d.getDate(), mon: MON[d.getMonth()], open: !!hours[d.getDay()], day: d.getDay(), date: d });
+                }
+                if (promo.until) { this.tick(); setInterval(() => this.tick(), 30000); }
+                const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
+                document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+            },
+            tick() {
+                const ms = new Date(promo.until.replace(' ', 'T')) - new Date();
+                if (ms <= 0) { this.left = { d: null }; return; }
+                this.left = { d: Math.floor(ms / 864e5), h: pad(Math.floor(ms / 36e5) % 24), m: pad(Math.floor(ms / 6e4) % 60) };
+            },
+            book(id = null, withPromo = false) {
+                this.sel = id; this.usePromo = withPromo && id === promo.service;
+                this.step = id ? 2 : 1; this.time = null;
+                this.date = this.date || (this.days.find(d => d.open && this.slotsFor(d).length) || {}).key || null;
+                this.open = true;
+            },
+            service() { return this.services.find(s => s.id === this.sel); },
+            priceOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service) ? promo.price : s.price; },
+            slotsFor(d) {
+                const h = hours[d.day]; const s = this.service();
+                if (!h) return [];
+                const dur = s ? s.min : 30, out = [], now = new Date();
+                const isToday = d.date.toDateString() === now.toDateString();
+                const nowMin = now.getHours() * 60 + now.getMinutes() + 30;
+                for (let m = toMin(h[0]); m + dur <= toMin(h[1]); m += 30) {
+                    if (isToday && m < nowMin) continue;
+                    out.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
+                }
+                return out;
+            },
+            get slots() { const d = this.days.find(x => x.key === this.date); return d ? this.slotsFor(d) : []; },
+            fmt(t) { let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return `${h}:${pad(m)} ${ap}`; },
+            dateLabel() { const d = this.days.find(x => x.key === this.date); return d ? d.date.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }) : ''; },
+            phoneOk() { return /^9\d{8}$/.test(this.phone); },
+            canNext() { return this.step === 1 ? !!this.sel : !!(this.date && this.time); },
+            canSend() { return this.name.length >= 3 && this.phoneOk() && this.acceptPrivacy; },
+            send() {
+                if (!this.canSend()) return;
+                const s = this.service();
+                const msg = [
+                    `Hola ${storeName} 👑, quiero reservar:`,
+                    `• Servicio: ${s.name}${this.usePromo ? ' (promo)' : ''} — S/ ${this.priceOf(s)}`,
+                    `• Fecha: ${this.dateLabel()}`,
+                    `• Hora: ${this.fmt(this.time)}`,
+                    `• Nombre: ${this.name}`,
+                    `• Celular: +51 ${this.phone}`,
+                    `Anticipo para separar: S/ ${s.deposit}.`,
+                    this.acceptWa ? 'Acepto recibir confirmación y recordatorios por WhatsApp.' : 'No deseo recordatorios por WhatsApp.',
+                    this.acceptPromos ? 'Acepto recibir promociones.' : '',
+                ].filter(Boolean).join('\n');
+                if (!wa) { alert('Pronto podrás reservar en línea. Mientras tanto, acércate a la barbería.'); return; }
+                window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+                this.open = false;
+            },
+        };
+    }
+</script>
+</body>
+</html>
