@@ -362,6 +362,23 @@
         .summary .total { border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 10px; font-weight: 800; color: var(--blue-2); }
         .privacy-note { display: flex; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
         .privacy-note svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+        .pay { display: grid; gap: 10px; margin-bottom: 8px; }
+        .pay-timer { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--silver); margin: -4px 0 12px; }
+        .pay-timer b { font-variant-numeric: tabular-nums; color: #fbbf24; }
+        .pay-opt { border-radius: 14px; border: 1px solid var(--line); background: var(--card); overflow: hidden; }
+        .pay-opt > button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: none; border: 0; color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+        .pay-opt > button small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
+        .pay-opt > button .rad { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+        .pay-opt.on { border-color: var(--blue-2); }
+        .pay-opt.on > button .rad { border: 6px solid var(--blue-2); }
+        .pay-body { padding: 0 16px 16px; font-size: 14px; color: var(--silver); }
+        .pay-body .num { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--bg-2); border: 1px dashed var(--line); margin: 4px 0 12px; }
+        .pay-body .num b { font-size: 18px; letter-spacing: .04em; color: var(--text); }
+        .pay-body .num button { border: 0; background: rgba(74,149,214,.15); color: var(--blue-2); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .pay-body img { display: block; width: 180px; height: 180px; object-fit: contain; margin: 0 auto 12px; border-radius: 12px; background: #fff; padding: 8px; }
+        .pay-body .field { margin: 0 0 4px; }
+        .note-ok { border-radius: 14px; padding: 14px 16px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.3); font-size: 14px; color: var(--silver); margin-bottom: 12px; }
+        .note-warn { border-radius: 14px; padding: 14px 16px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.35); font-size: 14px; color: var(--silver); margin-bottom: 12px; }
         .pass { border-radius: 14px; padding: 16px; margin-bottom: 16px; background: rgba(74,149,214,.08); border: 1px solid rgba(74,149,214,.3); }
         .pass b { display: block; font-size: 15px; }
         .pass p { color: var(--muted); font-size: 13px; margin: 4px 0 14px; }
@@ -764,11 +781,49 @@
 
             {{-- Paso 4: reserva registrada en la agenda de la barbería --}}
             <div x-show="step === 4" x-cloak>
-                <div class="done">
+                <div class="done" x-show="phase() !== 'pay' && phase() !== 'expired'">
                     <span class="done-ico"><svg><use href="#i-check"/></svg></span>
-                    <p x-show="booked?.status === 'confirmed'">Te esperamos. Te avisaremos por WhatsApp antes de tu cita.</p>
-                    <p x-show="booked?.status === 'pending_payment'">Tu turno está apartado. Paga el anticipo para confirmarlo.</p>
+                    <p x-show="phase() === 'confirmed'">Te esperamos. Te avisaremos por WhatsApp antes de tu cita.</p>
+                    <p x-show="phase() === 'reported'">Recibimos tu aviso de pago. La barbería lo revisará y te confirmará la cita.</p>
+                    <p x-show="phase() === 'cancelled'">Esta reserva ya no está activa.</p>
                 </div>
+                <p class="note-warn" x-show="phase() === 'expired'">Se acabó el tiempo para pagar el anticipo y el turno se liberó. Vuelve a elegir tu horario.</p>
+                <p class="note-warn" x-show="payState === 'verificando' && phase() === 'pay'">Estamos esperando la confirmación de Mercado Pago. Esto puede tardar unos segundos…</p>
+                <p class="note-warn" x-show="payState === 'rechazado' && phase() === 'pay'">El pago no se completó. Puedes intentarlo de nuevo o elegir otro medio.</p>
+
+                {{-- Anticipo: Mercado Pago (tarjeta, Yape dentro de MP) o Yape/Plin/transferencia que revisa la barbería --}}
+                <div x-show="phase() === 'pay'">
+                    <p class="pay-timer"><svg width="16" height="16"><use href="#i-clock"/></svg> Tu turno está apartado por <b x-text="holdLeft"></b></p>
+                    <div class="pay">
+                        <template x-if="payment.mercadopago">
+                            <div class="pay-opt" :class="payWith === 'mp' && 'on'">
+                                <button type="button" @click="payWith = 'mp'"><span class="rad"></span><span>Pagar en línea<small>Tarjeta o Yape · con Mercado Pago</small></span></button>
+                            </div>
+                        </template>
+                        <template x-for="m in payment.manual" :key="m.method">
+                            <div class="pay-opt" :class="payWith === m.method && 'on'">
+                                <button type="button" @click="payWith = m.method"><span class="rad"></span><span x-text="m.label"></span></button>
+                                <div class="pay-body" x-show="payWith === m.method">
+                                    <img x-show="m.qr_url" :src="m.qr_url" alt="Código QR para pagar">
+                                    <template x-if="m.phone || m.account">
+                                        <div class="num">
+                                            <span><small x-text="m.holder || m.bank || ''" style="display:block;color:var(--muted);font-size:12px"></small><b x-text="m.phone || m.account"></b></span>
+                                            <button type="button" @click="copy(m.phone || m.account)" x-text="copied ? '¡Copiado!' : 'Copiar'"></button>
+                                        </div>
+                                    </template>
+                                    <p x-show="m.cci" style="font-size:12px;margin:-6px 0 10px">CCI: <span x-text="m.cci"></span></p>
+                                    <p x-show="m.instructions" x-text="m.instructions" style="font-size:13px;margin-bottom:10px"></p>
+                                    <p style="margin-bottom:10px">Paga <b x-text="'S/ ' + booked?.deposit"></b> y escribe el número de operación que te muestra tu app.</p>
+                                    <div class="field">
+                                        <label :for="'op-' + m.method">N.º de operación</label>
+                                        <input :id="'op-' + m.method" type="text" inputmode="numeric" maxlength="40" x-model.trim="operation" autocomplete="off">
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
                 <div class="summary">
                     <div><span>Servicio</span><span x-text="booked?.service"></span></div>
                     <div><span>Fecha</span><span x-text="booked ? dateLabel(booked.date) : ''"></span></div>
@@ -790,7 +845,14 @@
             <button class="btn btn-blue" x-show="step === 3 && mode() === 'ready'" :disabled="saving" :class="saving && 'is-off'" @click="confirm()">
                 <svg><use href="#i-check"/></svg> <span x-text="saving ? 'Reservando…' : 'Confirmar reserva'"></span>
             </button>
-            <button class="btn btn-blue" x-show="step === 4" @click="open = false">Listo</button>
+            <button class="btn btn-blue" x-show="step === 4 && phase() === 'pay' && payWith === 'mp'" :disabled="saving" :class="saving && 'is-off'" @click="payOnline()">
+                <span x-text="saving ? 'Abriendo Mercado Pago…' : 'Pagar S/ ' + booked?.deposit"></span>
+            </button>
+            <button class="btn btn-blue" x-show="step === 4 && phase() === 'pay' && payWith && payWith !== 'mp'" :disabled="saving || operation.length < 4" :class="(saving || operation.length < 4) && 'is-off'" @click="reportPaid()">
+                <span x-text="saving ? 'Enviando…' : 'Ya pagué'"></span>
+            </button>
+            <button class="btn btn-blue" x-show="step === 4 && phase() === 'expired'" @click="book(sel || booked?.service_id)">Elegir otro horario</button>
+            <button class="btn btn-blue" x-show="step === 4 && ['confirmed', 'reported', 'cancelled'].includes(phase())" @click="open = false">Listo</button>
             @unless($googleReady)
                 <button class="btn btn-blue" x-show="step === 3 && mode() === 'guest'" @click="sendWhatsapp(service())">
                     <svg><use href="#i-wa"/></svg> Enviar por WhatsApp
@@ -823,6 +885,7 @@
             customer: @json($customer),
             name: '', phone: '', acceptPrivacy: false, acceptWa: false, acceptPromos: false,
             saving: false, error: '', loading: false, slotList: [], dayCounts: {}, booked: null,
+            payment: { mercadopago: false, manual: [] }, payWith: null, operation: '', payState: null, holdLeft: '', copied: false, now: Date.now(),
             services, promo, days: [], left: { d: null, h: null, m: null },
 
             init() {
@@ -840,6 +903,8 @@
                 this.$watch('date', () => this.loadSlots());
                 this.$watch('sel', () => this.loadDays());
                 this.resumePending();
+                this.resumePayment();
+                setInterval(() => this.clock(), 1000);
                 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
                 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
             },
@@ -907,7 +972,7 @@
             // guest → nuevo cliente (crea su Tribio Pass con Google) · complete → primera vez (celular + términos, una sola vez) · ready → reserva directa
             mode() { return !this.customer ? 'guest' : (this.customer.profile_complete ? 'ready' : 'complete'); },
             title() {
-                if (this.step === 4) return this.booked?.status === 'confirmed' ? '¡Cita confirmada!' : '¡Turno separado!';
+                if (this.step === 4) return ({ confirmed: '¡Cita confirmada!', reported: '¡Aviso recibido!', pay: 'Paga tu anticipo', expired: 'Turno liberado', cancelled: 'Reserva cancelada' })[this.phase()];
                 return this.step === 1 ? 'Elige tu servicio' : this.step === 2 ? 'Elige día y hora' : ({ guest: 'Crea tu cuenta', complete: 'Completa tu cuenta', ready: 'Confirma tu reserva' })[this.mode()];
             },
             canComplete() { return this.name.length >= 3 && this.phoneOk() && (this.customer?.terms_accepted || this.acceptPrivacy); },
@@ -970,10 +1035,72 @@
                         if (data.code === 'slot') { this.time = null; this.step = 2; await this.loadDays(); }
                         return;
                     }
-                    this.booked = data.appointment; this.step = 4;
+                    this.showBooked(data);
                 } catch (e) {
                     this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.';
                 } finally { this.saving = false; }
+            },
+            // ── Anticipo ──
+            phase() {
+                const b = this.booked;
+                if (!b) return null;
+                if (b.status === 'confirmed' || b.status === 'in_service' || b.status === 'completed') return 'confirmed';
+                if (b.status !== 'pending_payment') return 'cancelled';
+                if (b.deposit_reported) return 'reported';
+                if (b.hold_expires_at && new Date(b.hold_expires_at).getTime() <= this.now) return 'expired';
+                return 'pay';
+            },
+            showBooked(data) {
+                this.booked = data.appointment; this.payment = data.payment || this.payment;
+                this.payWith = this.payment.mercadopago ? 'mp' : (this.payment.manual[0]?.method || null);
+                this.operation = ''; this.error = ''; this.step = 4; this.open = true; this.clock();
+            },
+            clock() {
+                this.now = Date.now();
+                const end = this.booked?.hold_expires_at && new Date(this.booked.hold_expires_at).getTime();
+                if (!end) { this.holdLeft = ''; return; }
+                const s = Math.max(0, Math.round((end - this.now) / 1000));
+                this.holdLeft = `${Math.floor(s / 60)}:${pad(s % 60)} min`;
+            },
+            async post(url, body = {}) {
+                const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() }, body: JSON.stringify(body) });
+                return { res, data: await res.json().catch(() => ({})) };
+            },
+            async payOnline() {
+                if (this.saving) return;
+                this.saving = true; this.error = '';
+                try {
+                    const { res, data } = await this.post(`${urls.store}/${this.booked.id}/pagar`);
+                    if (res.ok && data.redirect) { window.location.href = data.redirect; return; }
+                    this.error = data.message || 'No pudimos abrir Mercado Pago. Intenta de nuevo.';
+                    this.saving = false;
+                } catch (e) { this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; this.saving = false; }
+            },
+            async reportPaid() {
+                if (this.saving || this.operation.length < 4) return;
+                this.saving = true; this.error = '';
+                try {
+                    const { res, data } = await this.post(`${urls.store}/${this.booked.id}/pago-manual`, { metodo: this.payWith, operacion: this.operation });
+                    if (res.ok) { this.booked = data.appointment; return; }
+                    this.error = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'No pudimos enviar tu aviso. Intenta de nuevo.');
+                } catch (e) { this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; }
+                finally { this.saving = false; }
+            },
+            copy(text) {
+                navigator.clipboard?.writeText(text).then(() => { this.copied = true; setTimeout(() => this.copied = false, 1500); }).catch(() => {});
+            },
+            // Vuelta de Mercado Pago: ?reserva=ID&pago=estado. El estado real lo da el servidor, no la URL.
+            async resumePayment() {
+                const q = new URLSearchParams(location.search);
+                const id = q.get('reserva');
+                if (!id || !this.customer || !live) return;
+                this.payState = q.get('pago');
+                history.replaceState(null, '', location.pathname + location.hash);
+                for (let i = 0; i < 12; i++) {
+                    try { this.showBooked(await getJson(`${urls.store}/${encodeURIComponent(id)}`)); } catch (e) { return; }
+                    if (this.payState !== 'verificando' || this.phase() !== 'pay') return;
+                    await new Promise(r => setTimeout(r, 5000));
+                }
             },
             sendWhatsapp(s) {
                 const who = this.customer?.profile_complete ? [`• Nombre: ${this.customer.name}`, `• Celular: ${this.prettyPhone(this.customer.phone)}`] : [];

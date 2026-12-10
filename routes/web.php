@@ -446,6 +446,9 @@ Route::domain('{custom_domain}')
         Route::get('/reservas/dias', [\App\Http\Controllers\BarberBookingController::class, 'days'])->middleware('throttle:60,1');
         Route::get('/reservas/horarios', [\App\Http\Controllers\BarberBookingController::class, 'slots'])->middleware('throttle:120,1');
         Route::post('/reservas', [\App\Http\Controllers\BarberBookingController::class, 'store'])->middleware('throttle:10,1');
+        Route::get('/reservas/{cita}', [\App\Http\Controllers\BarberBookingController::class, 'show'])->whereNumber('cita')->middleware('throttle:60,1');
+        Route::post('/reservas/{cita}/pagar', [\App\Http\Controllers\BarberBookingController::class, 'pay'])->whereNumber('cita')->middleware('throttle:6,1');
+        Route::post('/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->whereNumber('cita')->middleware('throttle:6,1');
     });
 
 // ────────── TIENDAS PÚBLICAS ESTÁNDAR ──────────
@@ -476,6 +479,11 @@ Route::prefix('tienda')->name('store.')->middleware('storefront')->group(functio
     Route::get('/{slug}/reservas/dias', [\App\Http\Controllers\BarberBookingController::class, 'days'])->name('booking.days')->middleware('throttle:60,1');
     Route::get('/{slug}/reservas/horarios', [\App\Http\Controllers\BarberBookingController::class, 'slots'])->name('booking.slots')->middleware('throttle:120,1');
     Route::post('/{slug}/reservas', [\App\Http\Controllers\BarberBookingController::class, 'store'])->name('booking.store')->middleware('throttle:10,1');
+    // Anticipo de la cita: Mercado Pago (verificado con su API) o Yape/Plin informado por el cliente.
+    Route::get('/{slug}/reservas/{cita}', [\App\Http\Controllers\BarberBookingController::class, 'show'])->name('booking.show')->whereNumber('cita')->middleware('throttle:60,1');
+    Route::post('/{slug}/reservas/{cita}/pagar', [\App\Http\Controllers\BarberBookingController::class, 'pay'])->name('booking.pay')->whereNumber('cita')->middleware('throttle:6,1');
+    Route::post('/{slug}/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->name('booking.report')->whereNumber('cita')->middleware('throttle:6,1');
+    Route::get('/{slug}/reservas/pago/{reference}/{token}', [\App\Http\Controllers\BarberBookingController::class, 'paymentReturn'])->name('booking.return');
 });
 
 // Archivos privados: solo con URL firmada y con fecha de vencimiento (Attachment::signedUrl()).

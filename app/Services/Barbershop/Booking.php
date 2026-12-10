@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  */
 class Booking
 {
-    public function __construct(private Availability $availability)
+    public function __construct(private Availability $availability, private DepositPayments $deposits)
     {
     }
 
@@ -39,7 +39,8 @@ class Booking
             }
 
             $price = $promo && $promoPrice !== null ? min($promoPrice, (float) $service->price) : (float) $service->price;
-            $deposit = $service->depositAmount($price);
+            // A shop with no way to collect online can't ask for a deposit: the booking is confirmed.
+            $deposit = $this->deposits->canCollect($store) ? $service->depositAmount($price) : 0.0;
 
             return $this->create($store, $service, $start, [
                 'user_id'         => $customer->id,

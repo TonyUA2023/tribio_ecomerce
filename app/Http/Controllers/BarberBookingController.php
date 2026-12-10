@@ -4,13 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Models\Appointment;
 use App\Models\BarberService;
+use App\Models\PendingCheckout;
 use App\Models\Store;
 use App\Services\Barbershop\Availability;
 use App\Services\Barbershop\Booking;
 use App\Services\Barbershop\BookingException;
+use App\Services\Barbershop\DepositPayments;
+use App\Services\Payments\MercadoPagoPayments;
 use App\Services\Storefront\StorefrontStoreResolver;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Public booking API of a barbershop page: free days and hours for a service, and taking a slot.
@@ -18,7 +23,7 @@ use Illuminate\Http\Request;
  */
 class BarberBookingController extends Controller
 {
-    public function __construct(private Availability $availability, private Booking $booking)
+    public function __construct(private Availability $availability, private Booking $booking, private DepositPayments $deposits)
     {
     }
 
@@ -65,10 +70,83 @@ class BarberBookingController extends Controller
             return response()->json(['message' => $e->getMessage(), 'code' => 'slot'], 422);
         }
 
-        return response()->json(['appointment' => $this->present($appointment)], 201);
+        return response()->json(['appointment' => $this->present($appointment), 'payment' => $this->deposits->options($store)], 201);
     }
 
-    /** What the customer sees right after booking. */
+    /** GET …/reservas/{cita} — only the customer who booked it. */
+    public function show(Request $request, string $slug, string $cita): JsonResponse
+    {
+        [$store, $appointment] = $this->own($request, $slug, $cita);
+
+        return response()->json(['appointment' => $this->present($appointment), 'payment' => $this->deposits->options($store)]);
+    }
+
+    /** POST …/reservas/{cita}/pagar — sends the customer to Mercado Pago for the deposit. */
+    public function pay(Request $request, string $slug, string $cita): JsonResponse
+    {
+        [$store, $appointment] = $this->own($request, $slug, $cita);
+
+        try {
+            $url = $this->deposits->startMercadoPago($appointment, route('store.booking.return', [$store->slug, 'REFERENCE', 'TOKEN']));
+        } catch (BookingException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            Log::error('Mercado Pago: no se pudo iniciar el pago del anticipo.', ['store_id' => $store->id, 'appointment_id' => $appointment->id, 'error' => $e->getMessage()]);
+
+            return response()->json(['message' => 'No pudimos abrir Mercado Pago. Intenta de nuevo o paga con otro medio.'], 503);
+        }
+
+        return response()->json(['redirect' => $url]);
+    }
+
+    /** POST …/reservas/{cita}/pago-manual {metodo, operacion} — "ya pagué por Yape/Plin/transferencia". */
+    public function report(Request $request, string $slug, string $cita): JsonResponse
+    {
+        [$store, $appointment] = $this->own($request, $slug, $cita);
+        $data = $request->validate([
+            'metodo'    => 'required|string|max:20',
+            'operacion' => ['required', 'string', 'min:4', 'max:40', 'regex:/^[A-Za-z0-9\- ]+$/'],
+        ], [], ['operacion' => 'número de operación']);
+
+        try {
+            $appointment = $this->deposits->reportManual($appointment, $data['metodo'], $data['operacion']);
+        } catch (BookingException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['appointment' => $this->present($appointment)]);
+    }
+
+    /**
+     * Mercado Pago's back_url. The query string only says which payment to ask about: the deposit is
+     * credited after Mercado Pago's API confirms it (or by the webhook), never from the URL alone.
+     */
+    public function paymentReturn(Request $request, string $slug, string $reference, string $token): RedirectResponse
+    {
+        $store = app(StorefrontStoreResolver::class)->resolve($slug);
+        $pending = PendingCheckout::where('store_id', $store->id)->where('reference', $reference)->firstOrFail();
+        abort_unless($pending->isAppointmentDeposit() && hash_equals((string) ($pending->gateway_meta['return_token'] ?? ''), $token), 404);
+
+        $paymentId = $request->query('payment_id') ?? $request->query('collection_id');
+        if (!$pending->isSettled() && $paymentId) {
+            $payment = app(MercadoPagoPayments::class)->verifiedPayment($store, (string) $paymentId, $reference);
+            if ($payment) {
+                $this->deposits->settleMercadoPago($pending, $payment);
+            }
+        }
+
+        $reported = $request->query('collection_status') ?? $request->query('status');
+        $state = match (true) {
+            $pending->fresh()->isSettled() => 'pagado',
+            in_array($reported, ['rejected', 'cancelled'], true) => 'rechazado',
+            in_array($reported, ['approved', 'pending', 'in_process'], true) => 'verificando',
+            default => 'sin-pago',
+        };
+
+        return redirect()->to(route('store.show', $store->slug) . '?reserva=' . (int) $pending->payload['deposit_for_appointment_id'] . '&pago=' . $state);
+    }
+
+    /** What the customer sees about their own booking. */
     private function present(Appointment $a): array
     {
         $start = $a->starts_at->copy()->setTimezone(Availability::tz());
@@ -78,19 +156,41 @@ class BarberBookingController extends Controller
             'status'          => $a->status,
             'status_label'    => $a->statusLabel(),
             'service'         => $a->service_name,
+            'service_id'      => $a->barber_service_id,
             'date'            => $start->format('Y-m-d'),
             'time'            => $start->format('H:i'),
             'price'           => (float) $a->price,
             'deposit'         => (float) $a->deposit_amount,
-            'hold_expires_at' => $a->hold_expires_at?->toIso8601String(),
+            'deposit_paid'    => $a->deposit_paid_at !== null,
+            'deposit_reported'=> $a->depositReported(),
+            'hold_expires_at' => $a->awaitingDeposit() && !$a->depositReported() ? $a->hold_expires_at?->toIso8601String() : null,
         ];
+    }
+
+    /** @return array{0: Store, 1: Appointment} */
+    private function own(Request $request, string $slug, string $cita): array
+    {
+        // On a custom domain $slug is the domain itself, which the resolver also accepts.
+        $store = $this->storeFor($request, $slug);
+        $user = $request->user();
+        abort_unless($user, 401);
+        $appointment = Appointment::where('store_id', $store->id)->where('user_id', $user->id)->findOrFail((int) $cita);
+
+        return [$store, $appointment];
+    }
+
+    private function storeFor(Request $request, ?string $slug): Store
+    {
+        $store = app(StorefrontStoreResolver::class)->resolve($slug ?? (string) $request->route('custom_domain'));
+        abort_unless($store->isBarbershop(), 404);
+
+        return $store;
     }
 
     /** @return array{0: Store, 1: BarberService} */
     private function resolve(Request $request, ?string $slug): array
     {
-        $store = app(StorefrontStoreResolver::class)->resolve($slug ?? (string) $request->route('custom_domain'));
-        abort_unless($store->isBarbershop(), 404);
+        $store = $this->storeFor($request, $slug);
 
         $service = BarberService::where('store_id', $store->id)->active()
             ->findOrFail((int) $request->input('servicio', $request->query('servicio')));

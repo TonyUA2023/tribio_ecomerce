@@ -31,7 +31,7 @@ class Appointment extends Model
     protected $fillable = [
         'store_id', 'barber_service_id', 'staff_user_id', 'user_id', 'contact_id',
         'customer_name', 'customer_phone', 'service_name', 'duration_minutes', 'starts_at', 'ends_at',
-        'status', 'source', 'price', 'deposit_amount', 'deposit_paid_at', 'deposit_method', 'balance_paid_at',
+        'status', 'source', 'price', 'deposit_amount', 'deposit_paid_at', 'deposit_method', 'deposit_reference', 'deposit_reported_at', 'balance_paid_at',
         'hold_expires_at', 'promo_applied', 'notes', 'created_by', 'cancelled_at', 'cancel_reason',
     ];
 
@@ -39,6 +39,7 @@ class Appointment extends Model
         'starts_at'       => 'datetime',
         'ends_at'         => 'datetime',
         'deposit_paid_at' => 'datetime',
+        'deposit_reported_at' => 'datetime',
         'balance_paid_at' => 'datetime',
         'hold_expires_at' => 'datetime',
         'cancelled_at'    => 'datetime',
@@ -77,6 +78,18 @@ class Appointment extends Model
             $q->whereIn('status', [self::CONFIRMED, self::IN_SERVICE, self::COMPLETED])
                 ->orWhere(fn (Builder $p) => $p->where('status', self::PENDING_PAYMENT)->where('hold_expires_at', '>', now()));
         });
+    }
+
+    /** Still waiting for its deposit (paid neither online nor confirmed by the barber). */
+    public function awaitingDeposit(): bool
+    {
+        return $this->status === self::PENDING_PAYMENT && !$this->deposit_paid_at;
+    }
+
+    /** The customer said they paid by Yape/Plin/transfer and the barber has not checked it yet. */
+    public function depositReported(): bool
+    {
+        return $this->awaitingDeposit() && $this->deposit_reported_at !== null;
     }
 
     public function balance(): float

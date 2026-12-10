@@ -84,6 +84,9 @@ return new class extends Migration
             $table->decimal('deposit_amount', 10, 2)->default(0);
             $table->timestamp('deposit_paid_at')->nullable();
             $table->string('deposit_method', 30)->nullable();
+            // Mercado Pago payment id, or the Yape/Plin/transfer operation number the customer reported.
+            $table->string('deposit_reference', 80)->nullable();
+            $table->timestamp('deposit_reported_at')->nullable();
             $table->timestamp('balance_paid_at')->nullable();
             $table->timestamp('hold_expires_at')->nullable();
             $table->boolean('promo_applied')->default(false);

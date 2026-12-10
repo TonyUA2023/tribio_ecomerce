@@ -1070,7 +1070,7 @@ class StoreController extends Controller
         $pending = PendingCheckout::where('store_id', $store->id)->where('reference', $reference)->firstOrFail();
 
         // Balance payments come back through BalancePaymentController (own, tokened URL).
-        abort_if($pending->isBalancePayment(), 404);
+        abort_if($pending->isBalancePayment() || $pending->isAppointmentDeposit(), 404);
         if ($pending->order_id) {
             return redirect(route('store.show', $store->slug) . '?pedido=' . urlencode($reference));
         }
@@ -1175,7 +1175,10 @@ class StoreController extends Controller
                         // voucher that came back 'pending') must still be upgraded when the
                         // payment clears later; a settled one is left untouched, so replays
                         // stay no-ops. materialize() itself never downgrades a paid order.
-                        if ($pending && $pending->isBalancePayment()) {
+                        if ($pending && $pending->isAppointmentDeposit()) {
+                            // Deposit of a barbershop appointment: confirms the booking.
+                            app(\App\Services\Barbershop\DepositPayments::class)->settleMercadoPago($pending, $paymentData);
+                        } elseif ($pending && $pending->isBalancePayment()) {
                             // Balance of an existing made-to-order order: credit its ledger,
                             // never touch the order's own notes/method (see settleBalance()).
                             if (!$pending->isSettled()) {

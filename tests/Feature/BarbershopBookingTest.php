@@ -40,7 +40,8 @@ class BarbershopBookingTest extends TestCase
 
         $this->owner = User::factory()->create(['role' => User::ROLE_STORE_OWNER]);
         $this->store = Store::create(['user_id' => $this->owner->id, 'name' => 'Majestic Barber', 'slug' => 'majestic-barber', 'status' => 'active']);
-        $this->store->forceFill(['business_type' => Store::BUSINESS_BARBERSHOP])->save();
+        // Yape set up in "Cobros en línea": without any way to collect, no deposit is asked.
+        $this->store->forceFill(['business_type' => Store::BUSINESS_BARBERSHOP, 'manual_payments' => ['yape' => ['enabled' => true, 'phone' => '987111222', 'holder' => 'Majestic']]])->save();
         foreach ([1, 2, 3, 4, 5, 6] as $weekday) {
             $this->store->barberHours()->create(['weekday' => $weekday, 'opens_at' => '10:00', 'closes_at' => '20:00']);
         }
@@ -130,6 +131,16 @@ class BarbershopBookingTest extends TestCase
 
         $this->travel(16)->minutes();
         $this->assertContains('16:00', $this->slots('2026-12-15'));
+    }
+
+    public function test_a_shop_that_cannot_collect_online_confirms_without_deposit(): void
+    {
+        $this->store->forceFill(['manual_payments' => null])->save();
+
+        $appointment = app(Booking::class)->bookOnline($this->store->fresh(), $this->cut, '2026-12-15', '11:00', $this->customer());
+
+        $this->assertSame(Appointment::CONFIRMED, $appointment->status);
+        $this->assertSame('0.00', $appointment->deposit_amount);
     }
 
     public function test_a_service_without_deposit_is_confirmed_at_once(): void

@@ -60,6 +60,17 @@ Artisan::command('whatsapp:broadcasts', function (\App\Services\Whatsapp\Whatsap
     }
 })->purpose('Start the WhatsApp broadcasts whose scheduled time arrived (ERP Fase 3c)');
 
+Artisan::command('barbershop:release-holds', function (\App\Services\Barbershop\DepositPayments $deposits) {
+    if (!\App\Services\Barbershop\BarbershopSchema::ready()) {
+        return;
+    }
+    $released = $deposits->releaseExpired();
+    if ($released) {
+        $this->info("Turnos liberados por anticipo no pagado: {$released}");
+    }
+})->purpose('Cancela las reservas de barbería cuyo anticipo no se pagó a tiempo');
+
+Schedule::command('barbershop:release-holds')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('attachments:prune')->dailyAt('04:00')->withoutOverlapping();
 Schedule::command('crm:refresh-stages')->dailyAt('03:30')->withoutOverlapping();
 Schedule::command('marketing:prune-events')->dailyAt('04:15')->withoutOverlapping();
