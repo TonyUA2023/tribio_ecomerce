@@ -174,6 +174,12 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
         Route::get('/agenda/clientes', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'customers'])->name('agenda.customers');
         Route::post('/citas', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'store'])->name('citas.store');
         Route::patch('/citas/{cita}', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'update'])->name('citas.update');
+        Route::resource('promociones', \App\Http\Controllers\Dashboard\Barbershop\PromotionController::class)->except('show')->parameters(['promociones' => 'promocion']);
+        Route::post('/promociones/{promocion}/activar', [\App\Http\Controllers\Dashboard\Barbershop\PromotionController::class, 'toggle'])->name('promociones.toggle');
+        Route::get('/club', [\App\Http\Controllers\Dashboard\Barbershop\ClubController::class, 'index'])->name('club.index');
+        Route::put('/club/reglas', [\App\Http\Controllers\Dashboard\Barbershop\ClubController::class, 'updateSettings'])->name('club.settings');
+        Route::post('/club/miembros', [\App\Http\Controllers\Dashboard\Barbershop\ClubController::class, 'add'])->name('club.members.store');
+        Route::patch('/club/miembros/{membership}', [\App\Http\Controllers\Dashboard\Barbershop\ClubController::class, 'update'])->name('club.members.update');
         Route::get('/horario', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'edit'])->name('horario.edit');
         Route::put('/horario', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'updateHours'])->name('horario.update');
         Route::put('/horario/reglas', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'updateSettings'])->name('horario.settings');
@@ -184,6 +190,7 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
     // Galería
     Route::get('/galeria', [GalleryController::class, 'index'])->name('galeria.index');
     Route::post('/galeria', [GalleryController::class, 'store'])->name('galeria.store');
+    Route::post('/galeria/video', [GalleryController::class, 'storeVideo'])->name('galeria.video');
     Route::delete('/galeria/{item}', [GalleryController::class, 'destroy'])->name('galeria.destroy');
     Route::post('/galeria/reordenar', [GalleryController::class, 'reorder'])->name('galeria.reorder');
     Route::post('/galeria/{item}/hero', [GalleryController::class, 'toggleHero'])->name('galeria.toggle-hero');
@@ -454,6 +461,8 @@ Route::domain('{custom_domain}')
         Route::get('/reservas/{cita}', [\App\Http\Controllers\BarberBookingController::class, 'show'])->whereNumber('cita')->middleware('throttle:60,1');
         Route::post('/reservas/{cita}/pagar', [\App\Http\Controllers\BarberBookingController::class, 'pay'])->whereNumber('cita')->middleware('throttle:6,1');
         Route::post('/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->whereNumber('cita')->middleware('throttle:6,1');
+        Route::post('/reservas/{cita}/resena', [\App\Http\Controllers\BarberBookingController::class, 'review'])->whereNumber('cita')->middleware('throttle:6,1');
+        Route::post('/club', [\App\Http\Controllers\BarberBookingController::class, 'joinClub'])->middleware('throttle:6,1');
     });
 
 // ────────── TIENDAS PÚBLICAS ESTÁNDAR ──────────
@@ -488,6 +497,8 @@ Route::prefix('tienda')->name('store.')->middleware('storefront')->group(functio
     Route::get('/{slug}/reservas/{cita}', [\App\Http\Controllers\BarberBookingController::class, 'show'])->name('booking.show')->whereNumber('cita')->middleware('throttle:60,1');
     Route::post('/{slug}/reservas/{cita}/pagar', [\App\Http\Controllers\BarberBookingController::class, 'pay'])->name('booking.pay')->whereNumber('cita')->middleware('throttle:6,1');
     Route::post('/{slug}/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->name('booking.report')->whereNumber('cita')->middleware('throttle:6,1');
+    Route::post('/{slug}/reservas/{cita}/resena', [\App\Http\Controllers\BarberBookingController::class, 'review'])->name('booking.review')->whereNumber('cita')->middleware('throttle:6,1');
+    Route::post('/{slug}/club', [\App\Http\Controllers\BarberBookingController::class, 'joinClub'])->name('booking.club')->middleware('throttle:6,1');
     Route::get('/{slug}/reservas/pago/{reference}/{token}', [\App\Http\Controllers\BarberBookingController::class, 'paymentReturn'])->name('booking.return');
 });
 

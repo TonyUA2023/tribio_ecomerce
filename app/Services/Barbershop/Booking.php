@@ -3,6 +3,7 @@
 namespace App\Services\Barbershop;
 
 use App\Models\Appointment;
+use App\Models\BarberPromotion;
 use App\Models\BarberService;
 use App\Models\Store;
 use App\Models\User;
@@ -23,12 +24,15 @@ class Booking
      * Online booking by a customer with a complete Tribio Pass. With a deposit the slot is held for
      * hold_minutes while it is paid (pending_payment); without one it is confirmed straight away.
      */
-    public function bookOnline(Store $store, BarberService $service, string $date, string $time, User $customer, bool $promo = false, ?float $promoPrice = null): Appointment
+    public function bookOnline(Store $store, BarberService $service, string $date, string $time, User $customer, ?BarberPromotion $promotion = null): Appointment
     {
         $this->guardService($store, $service);
         $start = $this->parse($date, $time);
+        if ($promotion) {
+            $this->guardPromotion($store, $service, $promotion, $customer);
+        }
 
-        return DB::transaction(function () use ($store, $service, $start, $customer, $promo, $promoPrice) {
+        return DB::transaction(function () use ($store, $service, $start, $customer, $promotion) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
             if (!in_array($start->format('H:i'), $this->availability->slots($store, $service, $start->startOfDay()), true)) {
                 throw new BookingException('Ese horario ya no está disponible. Elige otro, por favor.');
@@ -38,7 +42,7 @@ class Booking
                 throw new BookingException('Ya tienes 3 citas próximas en esta barbería. Para reservar otra, cancela o espera a que pase alguna.');
             }
 
-            $price = $promo && $promoPrice !== null ? min($promoPrice, (float) $service->price) : (float) $service->price;
+            $price = $promotion ? min((float) $promotion->promo_price, (float) $service->price) : (float) $service->price;
             // A shop with no way to collect online can't ask for a deposit: the booking is confirmed.
             $deposit = $this->deposits->canCollect($store) ? $service->depositAmount($price) : 0.0;
 
@@ -51,7 +55,8 @@ class Booking
                 'deposit_amount'  => $deposit,
                 'status'          => $deposit > 0 ? Appointment::PENDING_PAYMENT : Appointment::CONFIRMED,
                 'hold_expires_at' => $deposit > 0 ? now()->addMinutes($store->bookingSetting('hold_minutes')) : null,
-                'promo_applied'   => $promo,
+                'promo_applied'       => $promotion !== null,
+                'barber_promotion_id' => $promotion?->id,
             ]);
         });
     }
@@ -112,9 +117,20 @@ class Booking
         return $appointment;
     }
 
+    /** The promo price is decided here, never by the page: running, for this service, and for members if so. */
+    private function guardPromotion(Store $store, BarberService $service, BarberPromotion $promotion, User $customer): void
+    {
+        if ((int) $promotion->store_id !== (int) $store->id || (int) $promotion->barber_service_id !== (int) $service->id || !$promotion->isRunning()) {
+            throw new BookingException('Esa promoción ya no está vigente. Puedes reservar con el precio normal.');
+        }
+        if ($promotion->members_only && !app(Club::class)->membershipOfUser($store, $customer)?->isActive()) {
+            throw new BookingException('Esta promoción es solo para miembros del club.');
+        }
+    }
+
     private function guardService(Store $store, BarberService $service, bool $activeOnly = true): void
     {
-        if (!$store->isBarbershop() || $service->store_id !== $store->id || ($activeOnly && !$service->is_active)) {
+        if (!$store->isBarbershop() || (int) $service->store_id !== (int) $store->id || ($activeOnly && !$service->is_active)) {
             throw new BookingException('Ese servicio no está disponible.');
         }
     }

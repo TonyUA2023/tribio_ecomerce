@@ -54,6 +54,7 @@ class ReviewController extends Controller
 
         $reviews = ProductReview::where('store_id', $store->id)
             ->with('product:id,name,slug,image_path,deleted_at')
+            ->when(\App\Services\Barbershop\BarbershopSchema::ready(), fn ($q) => $q->with('appointment:id,service_name,starts_at'))
             ->when($rating >= 1 && $rating <= 5, fn ($q) => $q->where('rating', $rating))
             ->when($productId, fn ($q) => $q->where('product_id', $productId))
             ->when($status === 'published', fn ($q) => $q->published())

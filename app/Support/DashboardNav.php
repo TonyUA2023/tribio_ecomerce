@@ -135,6 +135,8 @@ class DashboardNav
         $items[] = self::item('dashboard.barberia.servicios.index', 'tag', 'Servicios');
         $items[] = self::item('dashboard.barberia.horario.edit', 'settings', 'Horario y reservas', null, ['match' => ['dashboard.barberia.horario.*']]);
         $items[] = self::item('dashboard.clientes.index', 'users', 'Clientes');
+        $items[] = self::item('dashboard.barberia.club.index', 'sparkles', 'Club', null, ['match' => ['dashboard.barberia.club.*']]);
+        $items[] = self::item('dashboard.barberia.promociones.index', 'megaphone', 'Promociones', null, ['match' => ['dashboard.barberia.promociones.*']]);
         if ($pos->ready() && $store->hasPos()) {
             $items[] = self::item('dashboard.pos.index', 'pos', 'Caja', 'Ventas', ['match' => ['dashboard.pos.*'], 'except' => ['dashboard.pos.documents.*']]);
             $items[] = self::item('dashboard.ventas.index', 'receipt', 'Ventas');

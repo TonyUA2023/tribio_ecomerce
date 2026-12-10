@@ -154,6 +154,6 @@ class ServiceController extends Controller
 
     private function own(BarberService $service): void
     {
-        abort_if($service->store_id !== $this->shop()->id, 403);
+        abort_if((int) $service->store_id !== (int) $this->shop()->id, 403);
     }
 }

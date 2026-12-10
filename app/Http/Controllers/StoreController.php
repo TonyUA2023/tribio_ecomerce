@@ -44,6 +44,11 @@ class StoreController extends Controller
             abort(404, 'La vista personalizada para esta tienda aún no ha sido creada.');
         }
 
+        // Barberías sin diseño exclusivo: la página de reservas por defecto del vertical.
+        if ($store->isBarbershop()) {
+            return view('templates.barberia.index', \Illuminate\Support\Arr::except($data, ['sections']));
+        }
+
         // Pasar la vista correcta según la plantilla elegida
         $template = $store->template_name;
 

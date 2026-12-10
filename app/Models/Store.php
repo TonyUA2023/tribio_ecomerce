@@ -489,6 +489,16 @@ class Store extends Model
         return $this->hasMany(Appointment::class);
     }
 
+    public function barberPromotions()
+    {
+        return $this->hasMany(BarberPromotion::class);
+    }
+
+    public function barberMemberships()
+    {
+        return $this->hasMany(BarberMembership::class);
+    }
+
     public function contacts()
     {
         return $this->hasMany(Contact::class);

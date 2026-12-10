@@ -5,7 +5,8 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Vertical Barberías — fase 1: tipo de negocio, servicios, horario de atención, bloqueos/horas extra y citas.
+ * Vertical Barberías: tipo de negocio, servicios, horario de atención, bloqueos/horas extra, citas,
+ * promociones y club de fidelidad; además enlaza reseñas a citas y permite videos en la galería.
  * Una cita guarda una copia del servicio (nombre, duración, precio, anticipo) para que cambiar el catálogo
  * nunca altere lo que el cliente reservó.
  */
@@ -65,6 +66,24 @@ return new class extends Migration
             $table->index(['store_id', 'starts_at']);
         });
 
+        // Promoción del banner bajo la portada: precio especial de un servicio por tiempo limitado.
+        Schema::create('barber_promotions', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('store_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('barber_service_id')->constrained()->cascadeOnDelete();
+            $table->string('kicker', 40)->nullable();       // "Promo de lanzamiento"
+            $table->string('title', 80);
+            $table->string('description', 255)->nullable();
+            $table->decimal('promo_price', 10, 2);
+            $table->string('image_path')->nullable();
+            $table->dateTime('starts_at')->nullable();
+            $table->dateTime('ends_at');
+            $table->boolean('members_only')->default(false);  // solo para el club
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+            $table->index(['store_id', 'is_active', 'ends_at']);
+        });
+
         Schema::create('appointments', function (Blueprint $table) {
             $table->id();
             $table->foreignId('store_id')->constrained()->cascadeOnDelete();
@@ -91,6 +110,9 @@ return new class extends Migration
             $table->string('balance_method', 30)->nullable();
             $table->timestamp('hold_expires_at')->nullable();
             $table->boolean('promo_applied')->default(false);
+            $table->foreignId('barber_promotion_id')->nullable()->constrained()->nullOnDelete();
+            $table->boolean('reward_redeemed')->default(false);  // corte gratis del club
+            $table->timestamp('stamped_at')->nullable();         // ya sumó su sello al club
             $table->string('notes', 500)->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('cancelled_at')->nullable();
@@ -100,11 +122,47 @@ return new class extends Migration
             $table->index(['store_id', 'status']);
             $table->index('user_id');
         });
+
+        // Club de fidelidad: solo para algunos clientes (lo solicitan, por frecuencia o los agrega el barbero).
+        Schema::create('barber_memberships', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('store_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('contact_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
+            $table->string('status', 12);   // requested | active | declined | cancelled
+            $table->string('source', 10);   // request | auto | manual
+            $table->unsignedSmallInteger('stamps')->default(0);
+            $table->unsignedSmallInteger('rewards')->default(0);      // cortes gratis disponibles
+            $table->unsignedSmallInteger('rewards_used')->default(0);
+            $table->timestamp('requested_at')->nullable();
+            $table->timestamp('joined_at')->nullable();
+            $table->timestamps();
+            $table->unique(['store_id', 'contact_id']);
+            $table->index(['store_id', 'status']);
+        });
+
+        // Reseñas: se reutiliza la tabla de reseñas de la tienda; la de una barbería nace de una cita atendida.
+        Schema::table('product_reviews', function (Blueprint $table) {
+            $table->foreignId('appointment_id')->nullable()->unique()->constrained()->nullOnDelete();
+        });
+
+        // Galería: además de fotos, videos cortos del trabajo.
+        Schema::table('gallery_items', function (Blueprint $table) {
+            $table->string('media_type', 10)->default('image');   // image | video
+        });
     }
 
     public function down(): void
     {
+        Schema::table('gallery_items', function (Blueprint $table) {
+            $table->dropColumn('media_type');
+        });
+        Schema::table('product_reviews', function (Blueprint $table) {
+            $table->dropConstrainedForeignId('appointment_id');
+        });
+        Schema::dropIfExists('barber_memberships');
         Schema::dropIfExists('appointments');
+        Schema::dropIfExists('barber_promotions');
         Schema::dropIfExists('barber_time_blocks');
         Schema::dropIfExists('barber_hours');
         Schema::dropIfExists('barber_services');

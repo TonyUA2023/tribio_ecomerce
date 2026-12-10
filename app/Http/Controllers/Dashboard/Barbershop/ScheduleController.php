@@ -132,7 +132,7 @@ class ScheduleController extends Controller
 
     public function destroyBlock(BarberTimeBlock $block)
     {
-        abort_if($block->store_id !== $this->store()->id, 403);
+        abort_if((int) $block->store_id !== (int) $this->store()->id, 403);
         $block->delete();
 
         return back()->with('success', 'Listo, ese horario vuelve a ser normal.');

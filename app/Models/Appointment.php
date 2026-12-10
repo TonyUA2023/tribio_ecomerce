@@ -32,7 +32,7 @@ class Appointment extends Model
         'store_id', 'barber_service_id', 'staff_user_id', 'user_id', 'contact_id',
         'customer_name', 'customer_phone', 'service_name', 'duration_minutes', 'starts_at', 'ends_at',
         'status', 'source', 'price', 'deposit_amount', 'deposit_paid_at', 'deposit_method', 'deposit_reference', 'deposit_reported_at', 'balance_paid_at', 'balance_method',
-        'hold_expires_at', 'promo_applied', 'notes', 'created_by', 'cancelled_at', 'cancel_reason',
+        'hold_expires_at', 'promo_applied', 'barber_promotion_id', 'reward_redeemed', 'stamped_at', 'notes', 'created_by', 'cancelled_at', 'cancel_reason',
     ];
 
     protected $casts = [
@@ -46,6 +46,8 @@ class Appointment extends Model
         'price'           => 'decimal:2',
         'deposit_amount'  => 'decimal:2',
         'promo_applied'   => 'boolean',
+        'reward_redeemed' => 'boolean',
+        'stamped_at'      => 'datetime',
     ];
 
     public function store()
@@ -92,8 +94,18 @@ class Appointment extends Model
         return $this->awaitingDeposit() && $this->deposit_reported_at !== null;
     }
 
+    public function review()
+    {
+        return $this->hasOne(ProductReview::class);
+    }
+
+    /** What is still to be paid at the shop (nothing for a club free cut). */
     public function balance(): float
     {
+        if ($this->reward_redeemed) {
+            return 0.0;
+        }
+
         return max(0, (float) $this->price - ($this->deposit_paid_at ? (float) $this->deposit_amount : 0));
     }
 

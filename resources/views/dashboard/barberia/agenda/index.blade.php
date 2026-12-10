@@ -97,6 +97,8 @@
                     <p class="text-white font-semibold">
                         @if($a->contact)<a href="{{ route('dashboard.clientes.show', $a->contact) }}" class="hover:underline">{{ $a->customer_name }}</a>@else{{ $a->customer_name }}@endif
                         <span class="badge {{ $badge[$a->status] ?? 'badge-gray' }} ml-1">{{ $a->depositReported() ? 'Pago por verificar' : $a->statusLabel() }}</span>
+                        @if($m = $members->get($a->contact_id))<span class="badge badge-purple ml-1" title="Club">👑 {{ $m->stamps }}/{{ $clubTarget }}{{ $m->rewards ? ' · 🎁 ' . $m->rewards : '' }}</span>@endif
+                        @if($a->reward_redeemed)<span class="badge badge-green ml-1">🎁 Corte gratis</span>@endif
                     </p>
                     <p class="text-white/60 text-sm">
                         {{ $a->service_name }} · S/ {{ number_format($a->price, 2) }}
@@ -119,6 +121,10 @@
                     @if(in_array($a->status, [Appointment::CONFIRMED, Appointment::IN_SERVICE, Appointment::PENDING_PAYMENT]) && !$a->depositReported())
                         <form method="POST" action="{{ route('dashboard.barberia.citas.update', $a) }}" class="flex items-center gap-1">@csrf @method('PATCH')
                             <input type="hidden" name="action" value="complete">
+                            @php $m = $members->get($a->contact_id); @endphp
+                            @if($m && $m->rewards > 0 && !$a->reward_redeemed)
+                                <label class="flex items-center gap-1 text-white/70 text-xs whitespace-nowrap"><input type="checkbox" name="reward" value="1"> 🎁 Usar corte gratis</label>
+                            @endif
                             @if($a->balance() > 0)
                                 <select name="method" class="input-field py-1.5" style="width:auto;min-width:0" aria-label="Medio de pago">
                                     @foreach($methods as $k => $label)<option value="{{ $k }}">{{ $label }}</option>@endforeach

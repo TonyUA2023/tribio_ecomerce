@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Appointment;
+use App\Models\BarberPromotion;
 use App\Models\BarberService;
 use App\Models\PendingCheckout;
 use App\Models\Store;
 use App\Services\Barbershop\Availability;
+use App\Services\Barbershop\BarberReviews;
+use App\Services\Barbershop\Club;
 use App\Services\Barbershop\Booking;
 use App\Services\Barbershop\BookingException;
 use App\Services\Barbershop\DepositPayments;
@@ -54,6 +57,7 @@ class BarberBookingController extends Controller
         $data = $request->validate([
             'fecha' => 'required|date_format:Y-m-d',
             'hora'  => ['required', 'regex:/^\d{2}:\d{2}$/'],
+            'promo' => 'nullable|integer',
         ]);
 
         $user = $request->user();
@@ -65,7 +69,11 @@ class BarberBookingController extends Controller
         }
 
         try {
-            $appointment = $this->booking->bookOnline($store, $service, $data['fecha'], $data['hora'], $user);
+            $promotion = !empty($data['promo']) ? BarberPromotion::where('store_id', $store->id)->find($data['promo']) : null;
+            if (!empty($data['promo']) && !$promotion) {
+                throw new BookingException('Esa promoción ya no está vigente. Puedes reservar con el precio normal.');
+            }
+            $appointment = $this->booking->bookOnline($store, $service, $data['fecha'], $data['hora'], $user, $promotion);
         } catch (BookingException $e) {
             return response()->json(['message' => $e->getMessage(), 'code' => 'slot'], 422);
         }
@@ -115,6 +123,39 @@ class BarberBookingController extends Controller
         }
 
         return response()->json(['appointment' => $this->present($appointment)]);
+    }
+
+    /** POST …/reservas/{cita}/resena {estrellas, comentario} — after an attended appointment. */
+    public function review(Request $request, string $slug, string $cita): JsonResponse
+    {
+        [, $appointment] = $this->own($request, $slug, $cita);
+        $data = $request->validate(['estrellas' => 'required|integer|min:1|max:5', 'comentario' => 'nullable|string|max:1000']);
+
+        try {
+            app(BarberReviews::class)->submit($request->user(), $appointment, (int) $data['estrellas'], $data['comentario'] ?? null);
+        } catch (BookingException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['message' => '¡Gracias por tu reseña!'], 201);
+    }
+
+    /** POST …/club — the customer asks to join the loyalty club; the barber accepts it. */
+    public function joinClub(Request $request, string $slug): JsonResponse
+    {
+        $store = $this->storeFor($request, $slug);
+        $user = $request->user();
+        if (!$user || !$user->canUseCustomerPortal()) {
+            return response()->json(['message' => 'Inicia sesión con tu Tribio Pass para unirte.', 'code' => 'login'], 401);
+        }
+        if (!$user->hasCompleteProfile()) {
+            return response()->json(['message' => 'Completa tu Tribio Pass (celular y términos) para unirte.', 'code' => 'profile'], 409);
+        }
+        $club = app(Club::class);
+        abort_unless($club->enabled($store), 404);
+        $club->request($store, $user);
+
+        return response()->json(['club' => $club->publicCard($store, $user)]);
     }
 
     /**

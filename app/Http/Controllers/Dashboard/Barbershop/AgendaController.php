@@ -10,6 +10,7 @@ use App\Models\Store;
 use App\Services\Barbershop\Availability;
 use App\Services\Barbershop\Booking;
 use App\Services\Barbershop\BookingException;
+use App\Services\Barbershop\Club;
 use App\Services\Barbershop\DepositPayments;
 use App\Services\Crm\ContactResolver;
 use Carbon\CarbonImmutable;
@@ -65,6 +66,11 @@ class AgendaController extends Controller
                 ->selectRaw('COALESCE(SUM(price - CASE WHEN deposit_paid_at IS NULL THEN 0 ELSE deposit_amount END), 0) as total')->value('total');
 
         $active = $appointments->whereNotIn('status', [Appointment::CANCELLED, Appointment::NO_SHOW]);
+        $club = app(Club::class);
+        $members = $club->enabled($store)
+            ? $store->barberMemberships()->where('status', \App\Models\BarberMembership::ACTIVE)
+                ->whereIn('contact_id', $appointments->pluck('contact_id')->filter())->get()->keyBy('contact_id')
+            : collect();
 
         return view('dashboard.barberia.agenda.index', [
             'store'        => $store,
@@ -82,6 +88,8 @@ class AgendaController extends Controller
                 'collected' => round($collected, 2),
             ],
             'windows'      => $this->availability->windows($store->load('barberHours'), $day),
+            'members'      => $members,
+            'clubTarget'   => $club->settings($store)['stamps'],
         ]);
     }
 
@@ -130,20 +138,17 @@ class AgendaController extends Controller
     public function update(Request $request, Appointment $cita): RedirectResponse
     {
         $store = $this->shop();
-        abort_if($cita->store_id !== $store->id, 403);
+        abort_if((int) $cita->store_id !== (int) $store->id, 403);
         $data = $request->validate([
             'action' => 'required|in:arrived,complete,no_show,cancel,confirm_deposit,reject_deposit,deposit_paid',
             'method' => ['nullable', Rule::in(array_keys(self::METHODS))],
             'reason' => 'nullable|string|max:150',
+            'reward' => 'nullable|boolean',
         ]);
 
         $message = match ($data['action']) {
             'arrived' => $this->transition($cita, [Appointment::CONFIRMED, Appointment::PENDING_PAYMENT], ['status' => Appointment::IN_SERVICE, 'hold_expires_at' => null], 'En atención.'),
-            'complete' => $this->transition($cita, [Appointment::CONFIRMED, Appointment::IN_SERVICE, Appointment::PENDING_PAYMENT], [
-                'status' => Appointment::COMPLETED, 'hold_expires_at' => null,
-                'balance_paid_at' => $cita->balance() > 0 ? now() : null,
-                'balance_method' => $cita->balance() > 0 ? ($data['method'] ?? 'efectivo') : null,
-            ], $cita->balance() > 0 ? 'Servicio terminado y cobrado: S/ ' . number_format($cita->balance(), 2) . '.' : 'Servicio terminado.'),
+            'complete' => $this->complete($cita, $data['method'] ?? 'efectivo', $request->boolean('reward')),
             'no_show' => $this->transition($cita, [Appointment::CONFIRMED, Appointment::PENDING_PAYMENT], ['status' => Appointment::NO_SHOW, 'hold_expires_at' => null], 'Marcada como "no asistió".'),
             'cancel' => $this->transition($cita, [Appointment::CONFIRMED, Appointment::PENDING_PAYMENT, Appointment::IN_SERVICE], [
                 'status' => Appointment::CANCELLED, 'cancelled_at' => now(), 'hold_expires_at' => null,
@@ -193,6 +198,34 @@ class AgendaController extends Controller
             'local'  => preg_replace('/^51(?=9\d{8}$)/', '', (string) $c->phone),
             'visits' => $c->visits,
         ])]);
+    }
+
+    /** Finished: charges what is left (or uses a club free cut) and adds the club stamp. */
+    private function complete(Appointment $cita, string $method, bool $useReward): ?string
+    {
+        if (!in_array($cita->status, [Appointment::CONFIRMED, Appointment::IN_SERVICE, Appointment::PENDING_PAYMENT], true)) {
+            return null;
+        }
+        $club = app(Club::class);
+        $free = $useReward && $club->redeem($cita);
+        $balance = $cita->fresh()->balance();
+        $cita->update([
+            'status' => Appointment::COMPLETED, 'hold_expires_at' => null,
+            'balance_paid_at' => $balance > 0 ? now() : null,
+            'balance_method' => $balance > 0 ? $method : null,
+        ]);
+        $membership = $club->recordVisit($cita->fresh());
+
+        $message = $free ? 'Servicio terminado: corte gratis del club canjeado.'
+            : ($balance > 0 ? 'Servicio terminado y cobrado: S/ ' . number_format($balance, 2) . '.' : 'Servicio terminado.');
+        if ($membership?->isActive() && !$free) {
+            $target = $club->settings($cita->store)['stamps'];
+            $message .= $membership->source === 'auto' && $membership->joined_at?->isToday() && $membership->stamps <= 1 && $membership->rewards === 0
+                ? ' ¡Entró al club por frecuencia!'
+                : " Club: {$membership->stamps}/{$target} sellos" . ($membership->rewards ? " · {$membership->rewards} corte(s) gratis disponible(s)." : '.');
+        }
+
+        return $message;
     }
 
     private function transition(Appointment $cita, array $from, array $changes, string $message): ?string
