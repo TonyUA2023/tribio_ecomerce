@@ -99,7 +99,7 @@ class Booking
     {
         $appTz = config('app.timezone');
 
-        return Appointment::create($attributes + [
+        $appointment = Appointment::create($attributes + [
             'store_id'          => $store->id,
             'barber_service_id' => $service->id,
             'service_name'      => $service->name,
@@ -107,6 +107,9 @@ class Booking
             'starts_at'         => $start->setTimezone($appTz),
             'ends_at'           => $start->addMinutes((int) $service->duration_minutes)->setTimezone($appTz),
         ]);
+        app(AppointmentContacts::class)->link($appointment);
+
+        return $appointment;
     }
 
     private function guardService(Store $store, BarberService $service, bool $activeOnly = true): void

@@ -130,10 +130,8 @@ class DashboardNav
     /** Barbershop: the day's agenda first, then services and schedule, then the shop and its page. */
     private static function barbershop(Store $store, PosSchema $pos): array
     {
-        $items = [self::item('dashboard.index', 'grid', 'Inicio', 'Mi barbería')];
-        if (\Illuminate\Support\Facades\Route::has('dashboard.barberia.agenda.index')) {
-            $items[] = self::item('dashboard.barberia.agenda.index', 'clock', 'Agenda', null, ['match' => ['dashboard.barberia.agenda.*', 'dashboard.barberia.citas.*']]);
-        }
+        // The agenda is the barbershop's home (dashboard.index redirects there).
+        $items = [self::item('dashboard.barberia.agenda.index', 'clock', 'Agenda', 'Mi barbería', ['match' => ['dashboard.barberia.agenda.*', 'dashboard.barberia.citas.*']])];
         $items[] = self::item('dashboard.barberia.servicios.index', 'tag', 'Servicios');
         $items[] = self::item('dashboard.barberia.horario.edit', 'settings', 'Horario y reservas', null, ['match' => ['dashboard.barberia.horario.*']]);
         $items[] = self::item('dashboard.clientes.index', 'users', 'Clientes');

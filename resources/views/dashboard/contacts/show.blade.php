@@ -157,6 +157,37 @@
     @endif
     @endif
 
+    {{-- Barbería: sus citas y cuántas veces vino --}}
+    @if($contact->store?->isBarbershop())
+    @php
+        $visits = $contact->appointments()->where('status', \App\Models\Appointment::COMPLETED)->count();
+        $citas = $contact->appointments()->latest('starts_at')->limit(10)->get();
+        $tzBooking = \App\Services\Barbershop\Availability::tz();
+    @endphp
+    <section class="cl-section" aria-labelledby="cl-citas">
+        <div class="cl-section-head">
+            <h3 id="cl-citas">Citas <span class="cl-count">{{ $visits }} {{ $visits === 1 ? 'visita' : 'visitas' }}</span></h3>
+            <span class="cl-head-links"><a href="{{ route('dashboard.barberia.agenda.index') }}">Ver agenda</a></span>
+        </div>
+        <div class="cl-items">
+            @forelse($citas as $cita)
+                <a href="{{ route('dashboard.barberia.agenda.index', ['fecha' => $cita->starts_at->copy()->setTimezone($tzBooking)->format('Y-m-d')]) }}" class="cl-item is-link">
+                    <div class="cl-item-main">
+                        <strong>💈 {{ $cita->service_name }}</strong>
+                        <small>{{ $cita->starts_at->copy()->setTimezone($tzBooking)->locale('es')->isoFormat('ddd D MMM YYYY, HH:mm') }}</small>
+                    </div>
+                    <div class="cl-item-side is-stack">
+                        <strong>S/ {{ number_format((float) $cita->price, 2) }}</strong>
+                        <span class="badge {{ ['completed' => 'badge-green', 'confirmed' => 'badge-blue', 'in_service' => 'badge-purple', 'pending_payment' => 'badge-gold', 'no_show' => 'badge-red'][$cita->status] ?? 'badge-gray' }}">{{ $cita->statusLabel() }}</span>
+                    </div>
+                </a>
+            @empty
+                <p class="cl-none">Todavía no tiene citas.</p>
+            @endforelse
+        </div>
+    </section>
+    @endif
+
     {{-- Historia --}}
     <section class="cl-section" x-data="{ open: false, type: 'note' }" aria-labelledby="cl-history">
         <div class="cl-section-head">

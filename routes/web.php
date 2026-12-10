@@ -164,11 +164,16 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
     // Marcas
     Route::resource('marcas', BrandController::class)->parameters(['marcas' => 'brand']);
 
-    // Barbería: servicios, horario (horas libres / extra) y reglas de reserva.
+    // Barbería: agenda y citas, servicios, horario (horas libres / extra) y reglas de reserva.
     Route::prefix('barberia')->name('barberia.')->group(function () {
         Route::resource('servicios', \App\Http\Controllers\Dashboard\Barbershop\ServiceController::class)->except('show');
         Route::post('/servicios/{servicio}/visible', [\App\Http\Controllers\Dashboard\Barbershop\ServiceController::class, 'toggle'])->name('servicios.toggle');
         Route::post('/servicios/{servicio}/mover', [\App\Http\Controllers\Dashboard\Barbershop\ServiceController::class, 'move'])->name('servicios.move');
+        Route::get('/agenda', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'index'])->name('agenda.index');
+        Route::get('/agenda/horarios', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'slots'])->name('agenda.slots');
+        Route::get('/agenda/clientes', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'customers'])->name('agenda.customers');
+        Route::post('/citas', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'store'])->name('citas.store');
+        Route::patch('/citas/{cita}', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'update'])->name('citas.update');
         Route::get('/horario', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'edit'])->name('horario.edit');
         Route::put('/horario', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'updateHours'])->name('horario.update');
         Route::put('/horario/reglas', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'updateSettings'])->name('horario.settings');

@@ -88,6 +88,7 @@ return new class extends Migration
             $table->string('deposit_reference', 80)->nullable();
             $table->timestamp('deposit_reported_at')->nullable();
             $table->timestamp('balance_paid_at')->nullable();
+            $table->string('balance_method', 30)->nullable();
             $table->timestamp('hold_expires_at')->nullable();
             $table->boolean('promo_applied')->default(false);
             $table->string('notes', 500)->nullable();

@@ -58,6 +58,12 @@ class Contact extends Model
         return $this->hasMany(Order::class);
     }
 
+    /** Barbershop appointments of this customer. */
+    public function appointments(): HasMany
+    {
+        return $this->hasMany(Appointment::class);
+    }
+
     public function events(): HasMany
     {
         return $this->hasMany(ContactEvent::class);

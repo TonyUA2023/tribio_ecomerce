@@ -31,7 +31,7 @@ class Appointment extends Model
     protected $fillable = [
         'store_id', 'barber_service_id', 'staff_user_id', 'user_id', 'contact_id',
         'customer_name', 'customer_phone', 'service_name', 'duration_minutes', 'starts_at', 'ends_at',
-        'status', 'source', 'price', 'deposit_amount', 'deposit_paid_at', 'deposit_method', 'deposit_reference', 'deposit_reported_at', 'balance_paid_at',
+        'status', 'source', 'price', 'deposit_amount', 'deposit_paid_at', 'deposit_method', 'deposit_reference', 'deposit_reported_at', 'balance_paid_at', 'balance_method',
         'hold_expires_at', 'promo_applied', 'notes', 'created_by', 'cancelled_at', 'cancel_reason',
     ];
 
