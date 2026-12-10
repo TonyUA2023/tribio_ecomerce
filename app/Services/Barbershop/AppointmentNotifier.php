@@ -116,6 +116,11 @@ class AppointmentNotifier
         if (!$appointment->notify_whatsapp || !$contact?->phone || !($template = $this->template($appointment, $key))) {
             return false;
         }
+        // Consent withdrawn from the Tribio Pass after booking: no more notices (nor promotions).
+        if ($appointment->user_id && !\App\Models\User::whereKey($appointment->user_id)->whereNotNull('whatsapp_opt_in_at')
+            ->when($key === self::COME_BACK, fn ($q) => $q->whereNotNull('marketing_opt_in_at'))->exists()) {
+            return false;
+        }
 
         $values = $this->templates->values($contact, appointment: $appointment);
         $variables = [];

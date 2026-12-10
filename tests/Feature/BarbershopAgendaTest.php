@@ -192,4 +192,22 @@ class BarbershopAgendaTest extends TestCase
         ])->assertSessionHasErrors('service_id');
         $this->actingAs($other)->getJson(route('dashboard.barberia.agenda.customers', ['q' => 'Pedro']))->assertJsonCount(0, 'customers');
     }
+
+    public function test_choosing_the_barberia_rubro_turns_a_store_into_a_barbershop(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_STORE_OWNER]);
+        $shop = Store::create(['user_id' => $owner->id, 'name' => 'Los Pibes', 'slug' => 'los-pibes', 'status' => 'active', 'category' => 'moda']);
+        $this->assertFalse($shop->isBarbershop());
+
+        $shop->update(['category' => 'barberia']);
+        $this->assertTrue($shop->fresh()->isBarbershop());
+        $this->actingAs($owner)->get(route('dashboard.index'))->assertRedirect(route('dashboard.barberia.agenda.index'));
+        $this->actingAs($owner)->get(route('dashboard.barberia.agenda.index'))->assertOk()
+            ->assertSee('Deja lista tu barbería')->assertSee('Agrega tus servicios con precio y duración');
+
+        $shop->update(['name' => 'Los Pibes Barber']);
+        $this->assertTrue($shop->fresh()->isBarbershop(), 'Guardar otros datos no lo cambia.');
+        $shop->update(['category' => 'servicios']);
+        $this->assertFalse($shop->fresh()->isBarbershop());
+    }
 }

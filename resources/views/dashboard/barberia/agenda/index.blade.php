@@ -52,6 +52,23 @@
         </div>
     </div>
 
+    {{-- Primeros pasos de una barbería nueva --}}
+    @if($setup)
+    <div class="glass-card p-5 mb-5">
+        <p class="text-white font-semibold mb-1">Deja lista tu barbería para recibir reservas</p>
+        <p class="text-white/50 text-xs mb-3">Tus clientes reservan desde <a href="{{ $store->url }}" target="_blank" class="underline">{{ $store->url }}</a></p>
+        <ol class="space-y-2">
+            @foreach($setup as $i => $step)
+                <li class="flex items-center gap-3 text-sm">
+                    <span class="w-6 h-6 rounded-full grid place-items-center text-xs font-bold shrink-0 {{ $step['done'] ? 'bg-emerald-500 text-white' : 'border border-white/20 text-white/60' }}">{{ $step['done'] ? '✓' : $i + 1 }}</span>
+                    @if(!$step['done'] && $step['url'])<a href="{{ $step['url'] }}" class="text-white hover:underline">{{ $step['text'] }} →</a>
+                    @else<span class="{{ $step['done'] ? 'text-white/40 line-through' : 'text-white' }}">{{ $step['text'] }}</span>@endif
+                </li>
+            @endforeach
+        </ol>
+    </div>
+    @endif
+
     {{-- Resumen del día --}}
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <div class="glass-card p-4"><p class="text-white/50 text-xs">Citas del día</p><p class="text-white text-2xl font-bold">{{ $stats['count'] }}</p></div>

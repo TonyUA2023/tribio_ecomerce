@@ -90,6 +90,7 @@ class AgendaController extends Controller
             'windows'      => $this->availability->windows($store->load('barberHours'), $day),
             'members'      => $members,
             'clubTarget'   => $club->settings($store)['stamps'],
+            'setup'        => $this->setup($store),
         ]);
     }
 
@@ -202,6 +203,20 @@ class AgendaController extends Controller
     }
 
     /** Finished: charges what is left (or uses a club free cut) and adds the club stamp. */
+    /** First steps of a new barbershop; the card disappears once every step is done. */
+    private function setup(\App\Models\Store $store): array
+    {
+        $wa = app(\App\Services\Whatsapp\WhatsappSchema::class);
+        $steps = [
+            ['done' => $store->barberServices()->where('is_active', true)->exists(), 'text' => 'Agrega tus servicios con precio y duración', 'url' => route('dashboard.barberia.servicios.index')],
+            ['done' => $store->barberHours()->exists(), 'text' => 'Define tu horario de atención', 'url' => route('dashboard.barberia.horario.edit')],
+            ['done' => $this->deposits->canCollect($store), 'text' => 'Elige cómo cobrar el anticipo (Yape, Plin o Mercado Pago)', 'url' => route('dashboard.gateway.edit')],
+            ['done' => $wa->ready() && (bool) $store->whatsappConnection()->first()?->isConnected(), 'text' => 'Conecta tu WhatsApp para avisar a tus clientes (opcional)', 'url' => \Illuminate\Support\Facades\Route::has('dashboard.whatsapp.connection.edit') ? route('dashboard.whatsapp.connection.edit') : null],
+        ];
+
+        return collect($steps)->every('done') ? [] : $steps;
+    }
+
     private function complete(Appointment $cita, string $method, bool $useReward): ?string
     {
         if (!in_array($cita->status, [Appointment::CONFIRMED, Appointment::IN_SERVICE, Appointment::PENDING_PAYMENT], true)) {

@@ -238,6 +238,32 @@ class BarbershopNotificationsTest extends TestCase
         $this->assertSame(0, $this->sent('te_toca_volver')->count());
     }
 
+    public function test_consent_withdrawn_in_the_tribio_pass_stops_the_notices(): void
+    {
+        $user = $this->customer();
+        $user->forceFill(['marketing_opt_in_at' => now()])->save();
+        $appointment = app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-16', '16:00', $user);
+        $appointment->contact->update(['accepts_marketing' => true]);
+        $user->forceFill(['whatsapp_opt_in_at' => null])->save();
+
+        $this->travelTo(CarbonImmutable::create(2026, 12, 16, 10, 0, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->assertSame(0, $this->sent('cita_recordatorio')->count());
+
+        // Promotions off, WhatsApp on: notices yes, "te toca volver" no.
+        $user->forceFill(['whatsapp_opt_in_at' => now(), 'marketing_opt_in_at' => null])->save();
+        $appointment->update(['status' => Appointment::COMPLETED]);
+        $this->travelTo(CarbonImmutable::create(2027, 1, 8, 11, 0, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->assertSame(0, $this->sent('te_toca_volver')->count());
+    }
+
+    public function test_the_legal_pages_explain_bookings_and_notices(): void
+    {
+        $this->get(route('legal.privacy'))->assertOk()->assertSee('Reservas de citas')->assertSee('te toca volver');
+        $this->get(route('legal.terms'))->assertOk()->assertSee('Reservas de citas')->assertSee('Solo puede opinar sobre un servicio quien asistió a su cita');
+    }
+
     // ── Panel ───────────────────────────────────────────────────
 
     public function test_the_barber_sees_the_notices_and_can_send_them_to_meta(): void

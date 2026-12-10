@@ -447,6 +447,19 @@ class Store extends Model
     // ─── Barbería ────────────────────────────────────────────────
     public const BUSINESS_BARBERSHOP = 'barbershop';
 
+    /** The rubro (stores.category) that makes a store a barbershop. */
+    public const CATEGORY_BARBERSHOP = 'barberia';
+
+    protected static function booted(): void
+    {
+        // Choosing the rubro "Barbería" turns on the barbershop vertical; leaving it turns it off.
+        static::saving(function (Store $store) {
+            if ($store->isDirty('category') && \App\Services\Barbershop\BarbershopSchema::ready()) {
+                $store->business_type = $store->category === self::CATEGORY_BARBERSHOP ? self::BUSINESS_BARBERSHOP : null;
+            }
+        });
+    }
+
     /** Defaults for the booking engine; each barbershop can override them in Horario → Reservas. */
     public const BOOKING_DEFAULTS = [
         'capacity'           => 1,   // citas a la vez (sillas/barberos atendiendo)
