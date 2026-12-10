@@ -50,6 +50,8 @@ class Booking
                 'user_id'         => $customer->id,
                 'customer_name'   => $customer->name,
                 'customer_phone'  => $customer->phone,
+                // Avisos de su cita solo si aceptó WhatsApp en su Tribio Pass.
+                'notify_whatsapp' => $customer->whatsapp_opt_in_at !== null,
                 'source'          => Appointment::SOURCE_WEB,
                 'price'           => $price,
                 'deposit_amount'  => $deposit,
@@ -65,7 +67,7 @@ class Booking
      * Booking made by the barber at the shop (walk-in or someone who came to book in person / called).
      * Opening hours and the online rules don't apply; a full slot needs $overbook (sobreturno).
      *
-     * @param  array{name: string, phone?: ?string, user_id?: ?int, contact_id?: ?int}  $customer
+     * @param  array{name: string, phone?: ?string, user_id?: ?int, contact_id?: ?int, notify?: bool}  $customer  notify: el cliente aceptó avisos por WhatsApp
      * @param  string  $deposit  'paid' (cobrado en el local) | 'waived' (sin anticipo) | 'pending' (se le enviará el enlace)
      */
     public function bookAtShop(Store $store, BarberService $service, CarbonImmutable $start, array $customer, User $by, string $source = Appointment::SOURCE_LOCAL, string $deposit = 'waived', ?string $depositMethod = null, bool $overbook = false, ?string $notes = null): Appointment
@@ -86,6 +88,7 @@ class Booking
                 'contact_id'      => $customer['contact_id'] ?? null,
                 'customer_name'   => $customer['name'],
                 'customer_phone'  => $customer['phone'] ?? null,
+                'notify_whatsapp' => !empty($customer['notify']) && !empty($customer['phone']),
                 'source'          => $source,
                 'price'           => (float) $service->price,
                 'deposit_amount'  => $amount,

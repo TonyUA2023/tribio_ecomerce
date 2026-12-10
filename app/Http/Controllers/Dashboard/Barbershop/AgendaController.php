@@ -119,6 +119,7 @@ class AgendaController extends Controller
             'name'       => $contact?->name ?? $data['name'],
             'phone'      => $phone ? '+51' . $phone : ($contact?->phone ? '+' . ltrim($contact->phone, '+') : null),
             'contact_id' => $contact?->id,
+            'notify'     => $request->boolean('notify'),
         ];
 
         try {

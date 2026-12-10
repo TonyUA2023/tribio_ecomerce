@@ -147,6 +147,30 @@
             </div>
             <button type="submit" class="btn-primary">Guardar reglas</button>
         </form>
+
+        {{-- Avisos por WhatsApp (solo avisos: confirmación, recordatorio y "te toca volver") --}}
+        <div class="glass-card p-6 space-y-3">
+            <h3 class="text-white font-semibold">Avisos por WhatsApp</h3>
+            <p class="text-white/50 text-sm">Salen solos desde tu número de WhatsApp, solo a clientes que aceptaron recibirlos.</p>
+            @unless($notices['connected'])
+                <p class="text-sm text-amber-300">Conecta tu número de WhatsApp Business para enviar avisos.
+                    @if(Route::has('dashboard.whatsapp.connection.edit'))<a class="underline" href="{{ route('dashboard.whatsapp.connection.edit') }}">Conectar</a>@endif</p>
+            @endunless
+            <ul class="space-y-2">
+                @foreach($notices['items'] as $n)
+                    <li class="flex items-start justify-between gap-3 text-sm">
+                        <span><b class="text-white">{{ $n['name'] }}</b><br><span class="text-white/50 text-xs">{{ $n['when'] }}</span></span>
+                        @php $st = $notices['connected'] ? $n['status'] : null; @endphp
+                        <span class="badge {{ $st === 'APPROVED' ? 'badge-green' : ($st === 'PENDING' ? 'badge-gold' : ($st ? 'badge-red' : 'badge-gray')) }} whitespace-nowrap">
+                            {{ $st === 'APPROVED' ? 'Activo' : ($st === 'PENDING' ? 'En revisión' : ($st ? 'Rechazado' : 'Apagado')) }}
+                        </span>
+                    </li>
+                @endforeach
+            </ul>
+            @if($notices['connected'] && $notices['templates_ready'] && collect($notices['items'])->contains(fn ($n) => $n['status'] !== 'APPROVED'))
+                <a href="{{ route('dashboard.whatsapp.templates.index') }}" class="btn-ghost inline-block text-sm">Enviar plantillas a revisión de Meta</a>
+            @endif
+        </div>
     </div>
 </div>
 @endsection

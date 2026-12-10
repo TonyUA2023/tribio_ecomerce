@@ -32,7 +32,8 @@ class Appointment extends Model
         'store_id', 'barber_service_id', 'staff_user_id', 'user_id', 'contact_id',
         'customer_name', 'customer_phone', 'service_name', 'duration_minutes', 'starts_at', 'ends_at',
         'status', 'source', 'price', 'deposit_amount', 'deposit_paid_at', 'deposit_method', 'deposit_reference', 'deposit_reported_at', 'balance_paid_at', 'balance_method',
-        'hold_expires_at', 'promo_applied', 'barber_promotion_id', 'reward_redeemed', 'stamped_at', 'notes', 'created_by', 'cancelled_at', 'cancel_reason',
+        'hold_expires_at', 'promo_applied', 'barber_promotion_id', 'reward_redeemed', 'stamped_at', 'notes',
+        'notify_whatsapp', 'confirmation_sent_at', 'reminder_sent_at', 'return_reminded_at', 'created_by', 'cancelled_at', 'cancel_reason',
     ];
 
     protected $casts = [
@@ -48,7 +49,29 @@ class Appointment extends Model
         'promo_applied'   => 'boolean',
         'reward_redeemed' => 'boolean',
         'stamped_at'      => 'datetime',
+        'notify_whatsapp' => 'boolean',
+        'confirmation_sent_at' => 'datetime',
+        'reminder_sent_at'     => 'datetime',
+        'return_reminded_at'   => 'datetime',
     ];
+
+    /**
+     * Confirmed (online, deposit paid, booked at the shop) → WhatsApp confirmation, once the
+     * transaction that confirmed it has committed and the customer is linked to "Clientes".
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (Appointment $appointment) {
+            if ($appointment->status === self::CONFIRMED && $appointment->notify_whatsapp && !$appointment->confirmation_sent_at
+                && ($appointment->wasRecentlyCreated || $appointment->wasChanged('status'))) {
+                \Illuminate\Support\Facades\DB::afterCommit(function () use ($appointment) {
+                    if ($fresh = $appointment->fresh(['store', 'contact'])) {
+                        app(\App\Services\Barbershop\AppointmentNotifier::class)->confirmed($fresh);
+                    }
+                });
+            }
+        });
+    }
 
     public function store()
     {

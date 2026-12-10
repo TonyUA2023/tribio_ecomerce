@@ -113,6 +113,11 @@ return new class extends Migration
             $table->foreignId('barber_promotion_id')->nullable()->constrained()->nullOnDelete();
             $table->boolean('reward_redeemed')->default(false);  // corte gratis del club
             $table->timestamp('stamped_at')->nullable();         // ya sumó su sello al club
+            // Avisos por WhatsApp: solo con el consentimiento del cliente (Tribio Pass o lo que dijo en el local).
+            $table->boolean('notify_whatsapp')->default(false);
+            $table->timestamp('confirmation_sent_at')->nullable();
+            $table->timestamp('reminder_sent_at')->nullable();
+            $table->timestamp('return_reminded_at')->nullable();  // "te toca volver" ya evaluado
             $table->string('notes', 500)->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('cancelled_at')->nullable();

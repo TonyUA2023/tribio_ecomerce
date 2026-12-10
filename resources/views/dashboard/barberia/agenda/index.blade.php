@@ -229,6 +229,8 @@
             </div>
             <div><label class="input-label" for="ag-notes">Nota (opcional)</label><input id="ag-notes" type="text" name="notes" class="input-field" maxlength="300" value="{{ old('notes') }}" placeholder="Ej: degradado bajo, viene con su hijo"></div>
             <label class="flex items-center gap-2 text-white/80 text-sm"><input type="checkbox" name="overbook" value="1" x-model="overbook"> Sobreturno (agendar aunque el horario esté ocupado)</label>
+            <label class="flex items-start gap-2 text-white/80 text-sm"><input type="checkbox" name="notify" value="1" class="mt-1 shrink-0" @checked(old('notify'))>
+                <span>El cliente acepta recibir por WhatsApp la confirmación y el recordatorio de su cita. <span class="text-white/40">Pregúntale antes de marcarlo.</span></span></label>
 
             <button class="btn-primary w-full justify-center" :disabled="!canSave()">Guardar cita</button>
             <p class="text-white/40 text-xs">Guardamos solo nombre y celular del cliente para su cita, en tu lista de Clientes.</p>

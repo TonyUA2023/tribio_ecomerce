@@ -28,6 +28,19 @@ class MessageTemplates
         'pedido'          => 'Último pedido (#NV-123)',
         'saldo'           => 'Saldo pendiente (S/ 120.00)',
         'link_tienda'     => 'Enlace de tu tienda',
+        'servicio'        => 'Servicio de la cita',
+        'fecha'           => 'Fecha de la cita',
+        'hora'            => 'Hora de la cita',
+    ];
+
+    /** Barbershops only: the notices of an appointment, sent by Tribio on their own (F5). */
+    public const BARBERSHOP = [
+        'cita_confirmada' => ['name' => 'Cita confirmada', 'promo' => false,
+            'body' => 'Hola {nombre}, tu cita en {tienda} quedó confirmada ✅ {servicio}, el {fecha} a las {hora}. Si no puedes venir, respóndenos por aquí para liberar tu turno.'],
+        'cita_recordatorio' => ['name' => 'Recordatorio de cita', 'promo' => false,
+            'body' => 'Hola {nombre}, te recordamos tu cita en {tienda}: {servicio}, el {fecha} a las {hora}. ¡Te esperamos! Si no puedes venir, avísanos por aquí.'],
+        'te_toca_volver' => ['name' => 'Te toca volver', 'promo' => true,
+            'body' => 'Hola {nombre} 💈 ya pasaron unas semanas desde tu {servicio} en {tienda}. ¿Te toca volver? Reserva tu turno aquí: {link_tienda}'],
     ];
 
     public const BUILTIN = [
@@ -46,6 +59,9 @@ class MessageTemplates
         'news' => ['name' => 'Novedades', 'promo' => true,
             'body' => 'Hola {nombre}, tenemos novedades en {tienda} 👉 {link_tienda}'],
     ];
+
+    /** Every Tribio template, whichever business type shows it. */
+    public const ALL_BUILTIN = self::BUILTIN + self::BARBERSHOP;
 
     /** Which template a follow-up uses for its WhatsApp button. */
     public const FOR_TASK_KIND = ['reorder' => 'reorder', 'payment' => 'payment', 'follow_up' => 'follow_up', 'other' => 'follow_up'];
@@ -66,7 +82,8 @@ class MessageTemplates
             : collect();
         $edits = $rows->whereNotNull('key')->keyBy('key');
 
-        $builtin = collect(self::BUILTIN)->map(fn ($tpl, $key) => [
+        $defaults = $store->isBarbershop() ? self::BUILTIN + self::BARBERSHOP : self::BUILTIN;
+        $builtin = collect($defaults)->map(fn ($tpl, $key) => [
             'key'        => $key,
             'name'       => $tpl['name'],
             'body'       => $edits[$key]->body ?? $tpl['body'],
@@ -108,8 +125,9 @@ class MessageTemplates
      *
      * @return array<string, string>
      */
-    public function values(Contact $contact, ?Product $product = null, ?Order $order = null): array
+    public function values(Contact $contact, ?Product $product = null, ?Order $order = null, ?\App\Models\Appointment $appointment = null): array
     {
+        $start = $appointment?->starts_at?->setTimezone(\App\Services\Barbershop\Availability::tz());
         $store = $contact->store;
         $order ??= $contact->orders()->latest('id')->first();
         $balanceOrder = $order && (float) $order->balance_due > 0 && $this->owes($order->status, $order->payment_status)
@@ -124,6 +142,9 @@ class MessageTemplates
             'pedido'          => $order ? '#' . $order->order_number : '',
             'saldo'           => $balanceOrder ? 'S/ ' . number_format((float) $balanceOrder->balance_due, 2) : '',
             'link_tienda'     => $store ? $this->storeUrl($store) : '',
+            'servicio'        => $appointment?->service_name ?? '',
+            'fecha'           => $start ? $start->locale('es')->isoFormat('dddd D [de] MMMM') : '',
+            'hora'            => $start ? $start->format('g:i a') : '',
         ];
     }
 
@@ -157,10 +178,10 @@ class MessageTemplates
 
     public function saveBuiltin(Store $store, string $key, string $body): void
     {
-        abort_unless(isset(self::BUILTIN[$key]), 404);
+        abort_unless(isset(self::ALL_BUILTIN[$key]), 404);
         MessageTemplate::updateOrCreate(
             ['store_id' => $store->id, 'key' => $key],
-            ['name' => self::BUILTIN[$key]['name'], 'body' => $body, 'is_promo' => self::BUILTIN[$key]['promo']],
+            ['name' => self::ALL_BUILTIN[$key]['name'], 'body' => $body, 'is_promo' => self::ALL_BUILTIN[$key]['promo']],
         );
     }
 

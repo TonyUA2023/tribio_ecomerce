@@ -70,7 +70,19 @@ Artisan::command('barbershop:release-holds', function (\App\Services\Barbershop\
     }
 })->purpose('Cancela las reservas de barbería cuyo anticipo no se pagó a tiempo');
 
+Artisan::command('barbershop:notify', function (\App\Services\Barbershop\AppointmentNotifier $notifier) {
+    if (!\App\Services\Barbershop\BarbershopSchema::ready()) {
+        return;
+    }
+    $reminders = $notifier->sendReminders();
+    $comeBack = $notifier->sendComeBack();
+    if ($reminders || $comeBack) {
+        $this->info("Recordatorios de cita: {$reminders} · Te toca volver: {$comeBack}");
+    }
+})->purpose('Avisos por WhatsApp de barberías: recordatorio el día antes y "te toca volver"');
+
 Schedule::command('barbershop:release-holds')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('barbershop:notify')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('attachments:prune')->dailyAt('04:00')->withoutOverlapping();
 Schedule::command('crm:refresh-stages')->dailyAt('03:30')->withoutOverlapping();
 Schedule::command('marketing:prune-events')->dailyAt('04:15')->withoutOverlapping();

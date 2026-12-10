@@ -40,7 +40,33 @@ class ScheduleController extends Controller
             'blocks'   => $blocks,
             'settings' => collect(Store::BOOKING_DEFAULTS)->mapWithKeys(fn ($v, $k) => [$k => $store->bookingSetting($k)]),
             'today'    => Availability::now()->format('Y-m-d'),
+            'notices'  => $this->notices($store),
         ]);
+    }
+
+    /** The three WhatsApp notices and whether each one can go out (number connected, template approved by Meta). */
+    private function notices(Store $store): array
+    {
+        $schema = app(\App\Services\Whatsapp\WhatsappSchema::class);
+        $connection = $schema->ready() ? $store->whatsappConnection()->first() : null;
+        $templates = $connection && $schema->templatesReady()
+            ? \App\Models\WhatsappTemplate::where('connection_id', $connection->id)->whereNotNull('source_key')->latest('id')->get()->unique('source_key')->keyBy('source_key')
+            : collect();
+        $when = [
+            \App\Services\Barbershop\AppointmentNotifier::CONFIRMED => 'Apenas la cita queda confirmada.',
+            \App\Services\Barbershop\AppointmentNotifier::REMINDER  => 'El día antes (si reservó con más de 12 h).',
+            \App\Services\Barbershop\AppointmentNotifier::COME_BACK => 'Cuando pasan los días de "volver en" del servicio, si no reservó de nuevo. Solo a quien aceptó promociones.',
+        ];
+
+        return [
+            'connected' => (bool) $connection?->isConnected(),
+            'templates_ready' => $schema->templatesReady(),
+            'items' => collect($when)->map(fn ($text, $key) => [
+                'name'   => \App\Services\Crm\MessageTemplates::BARBERSHOP[$key]['name'],
+                'when'   => $text,
+                'status' => $templates[$key]->status ?? null,
+            ])->all(),
+        ];
     }
 
     /** days[weekday] = {open: bool, windows: [{opens, closes}, …]} */
