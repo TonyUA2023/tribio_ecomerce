@@ -103,4 +103,14 @@ class BarbershopDashboardDesignTest extends TestCase
         $this->store->barberServices()->create(['name' => 'Corte clásico', 'duration_minutes' => 30, 'price' => 30]);
         $this->actingAs($this->owner)->get($page)->assertOk()->assertDontSee('Tu página está en modo de ejemplo');
     }
+
+    public function test_the_address_is_set_in_business_details_and_shown_with_the_map(): void
+    {
+        $this->actingAs($this->owner)->get(route('dashboard.store.edit'))->assertOk()->assertSee('Dirección del local');
+        $this->post(route('dashboard.store.update'), ['name' => 'Majestic Barber', 'category' => 'barberia', 'build_mode' => $this->store->build_mode ?? 'builder',
+            'address' => 'Av. Arequipa 1234', 'city' => 'Lima'])->assertSessionHasNoErrors();
+        $this->assertSame('Av. Arequipa 1234', $this->store->fresh()->address);
+
+        $this->get(route('store.show', $this->store->slug))->assertOk()->assertSee('Av. Arequipa 1234, Lima')->assertSee('Cómo llegar');
+    }
 }

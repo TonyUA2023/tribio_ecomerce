@@ -122,6 +122,11 @@
                     <p class="text-[11px] text-white/40 mt-1">Aquí llegarán los pedidos de tus clientes. Escribe el código de país sin el símbolo +.</p>
                 </div>
                 <div><label class="input-label">Ciudad</label><input type="text" name="city" class="input-field" value="{{ old('city', $store?->city) }}" placeholder="Lima"></div>
+                <div class="sm:col-span-2">
+                    <label class="input-label" for="store-address">Dirección del local</label>
+                    <input id="store-address" type="text" name="address" class="input-field" value="{{ old('address', $store?->address) }}" maxlength="255" placeholder="Av. Arequipa 1234, Miraflores" autocomplete="street-address">
+                    <p class="text-[11px] text-white/40 mt-1">Se muestra en tu página con el mapa y el botón «Cómo llegar». Déjala vacía si no atiendes en un local.</p>
+                </div>
                 <div><label class="input-label">Facebook</label><input type="url" name="facebook_url" class="input-field" value="{{ old('facebook_url', $store?->facebook_url) }}" placeholder="https://facebook.com/..."></div>
                 <div><label class="input-label">Instagram</label><input type="url" name="instagram_url" class="input-field" value="{{ old('instagram_url', $store?->instagram_url) }}" placeholder="https://instagram.com/..."></div>
                 <div><label class="input-label">TikTok</label><input type="url" name="tiktok_url" class="input-field" value="{{ old('tiktok_url', $store?->tiktok_url) }}" placeholder="https://tiktok.com/@..."></div>
