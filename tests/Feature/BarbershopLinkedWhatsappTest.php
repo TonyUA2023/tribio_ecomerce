@@ -65,6 +65,8 @@ class BarbershopLinkedWhatsappTest extends TestCase
                 str_starts_with($path, '/instance/connectionState/') => $this->state === 'missing'
                     ? Http::response(['status' => 404, 'error' => 'Not Found'], 404)
                     : Http::response(['instance' => ['instanceName' => 'x', 'state' => $this->state]]),
+                $path === '/' => Http::response(['status' => 200, 'message' => 'Welcome to the Evolution API, it is working!', 'version' => '2.3.8']),
+                ($request->header('apikey')[0] ?? null) !== 'global-key' => Http::response(['status' => 401, 'error' => 'Unauthorized'], 401),
                 str_starts_with($path, '/instance/fetchInstances') => Http::response([['name' => 'x', 'connectionStatus' => 'open', 'ownerJid' => '51955111222@s.whatsapp.net']]),
                 str_starts_with($path, '/message/sendText/') => Http::response($this->sendStatus < 300
                     ? ['key' => ['id' => 'ABC', 'fromMe' => true], 'status' => 'PENDING']
@@ -285,6 +287,17 @@ class BarbershopLinkedWhatsappTest extends TestCase
         $this->sendStatus = 404;
         $this->assertFalse(app(LinkedWhatsapp::class)->deliver($appointment->id, LinkedWhatsapp::CONFIRMED));
         $this->assertSame(BarberWhatsappLink::CLOSE, BarberWhatsappLink::sole()->status);
+    }
+
+    public function test_the_check_command_validates_the_server_and_the_key(): void
+    {
+        $this->artisan('evolution:check')->expectsOutputToContain('Conexión correcta')->assertSuccessful();
+
+        config(['services.evolution.key' => 'wrong-key']);
+        $this->artisan('evolution:check')->expectsOutputToContain('La clave no es válida')->assertFailed();
+
+        config(['services.evolution.key' => null]);
+        $this->artisan('evolution:check')->assertFailed();
     }
 
     public function test_the_privacy_policy_explains_it(): void

@@ -25,6 +25,18 @@ El script instala Docker y levanta Evolution API v2.3.8 con PostgreSQL, Redis y 
 
 Los pasos 1 y 2 de abajo explican lo mismo a mano.
 
+## Opción A: Coolify (recomendada)
+
+1. En Coolify: **Projects → + Add** y crea el proyecto `tribio-whatsapp`. Dentro, **+ New Resource → Docker Compose Empty** (elige tu servidor).
+2. Pega el contenido de [`coolify.yml`](coolify.yml) y guarda. **No uses la plantilla "Evolution API" que trae Coolify**: usa otra versión, guarda los chats y activa integraciones externas.
+3. En el servicio **api**, pon el dominio (por ejemplo `https://wa.tudominio.com`). Antes, crea en tu DNS un registro **A** de `wa` apuntando a la IP del VPS. Coolify saca el certificado HTTPS solo.
+4. **Deploy**. Cuando el servicio `api` esté en verde ("healthy"), abre `https://wa.tudominio.com`: debe responder un JSON con `"version": "2.3.8"`.
+5. En **Environment Variables**, copia el valor de `SERVICE_PASSWORD_64_EVOAPIKEY`. Esa es la clave que va en Tribio.
+
+Sigue en el paso 3 ("Tribio").
+
+## Opción B: Docker Compose a mano
+
 ## 1. Servidor
 
 Un VPS pequeño basta para decenas de barberías (1 vCPU, 1–2 GB de RAM, Ubuntu 22.04 o 24.04, Docker y Docker Compose). Se recomienda un servidor propio de Tribio, separado del de la web.
@@ -74,7 +86,10 @@ Luego, en Tribio:
 ```bash
 php artisan config:clear
 php artisan migrate
+php artisan evolution:check
 ```
+
+`evolution:check` debe terminar en "Conexión correcta". Si dice que la clave no es válida, revisa que sea la misma en los dos lados.
 
 Comprueba que corran:
 

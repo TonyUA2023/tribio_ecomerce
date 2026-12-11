@@ -1,0 +1,106 @@
+# Coolify → New Resource → Docker Compose Empty → pegar este archivo.
+# Evolution API v2.3.8 (versión fija) para los avisos de citas de las barberías de Tribio.
+# Coolify genera solas las claves (SERVICE_PASSWORD_*) y el dominio con HTTPS (SERVICE_URL_EVO_8080).
+# Privacidad (Ley 29733): solo se guarda la sesión del dispositivo; ningún chat, mensaje ni contacto.
+services:
+  api:
+    image: evoapicloud/evolution-api:v2.3.8
+    restart: unless-stopped
+    environment:
+      - SERVICE_URL_EVO_8080
+      - SERVER_URL=${SERVICE_URL_EVO}
+      - SERVER_TYPE=http
+      - SERVER_PORT=8080
+      # Clave que Tribio usa para hablar con la API (EVOLUTION_API_KEY en Tribio).
+      - AUTHENTICATION_API_KEY=${SERVICE_PASSWORD_64_EVOAPIKEY}
+      - AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES=false
+      - DATABASE_PROVIDER=postgresql
+      - DATABASE_CONNECTION_URI=postgresql://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/evolution?schema=evolution_api
+      - DATABASE_CONNECTION_CLIENT_NAME=tribio
+      - DATABASE_SAVE_DATA_INSTANCE=true
+      - DATABASE_SAVE_DATA_NEW_MESSAGE=false
+      - DATABASE_SAVE_MESSAGE_UPDATE=false
+      - DATABASE_SAVE_DATA_CONTACTS=false
+      - DATABASE_SAVE_DATA_CHATS=false
+      - DATABASE_SAVE_DATA_LABELS=false
+      - DATABASE_SAVE_DATA_HISTORIC=false
+      - DATABASE_SAVE_IS_ON_WHATSAPP=false
+      - CACHE_REDIS_ENABLED=true
+      - CACHE_REDIS_URI=redis://redis:6379/6
+      - CACHE_REDIS_PREFIX_KEY=evolution
+      - CACHE_REDIS_SAVE_INSTANCES=false
+      - CACHE_LOCAL_ENABLED=false
+      # Nada sale hacia terceros.
+      - TELEMETRY_ENABLED=false
+      - WEBHOOK_GLOBAL_ENABLED=false
+      - WEBSOCKET_ENABLED=false
+      - RABBITMQ_ENABLED=false
+      - SQS_ENABLED=false
+      - PUSHER_ENABLED=false
+      - KAFKA_ENABLED=false
+      - S3_ENABLED=false
+      - CHATWOOT_ENABLED=false
+      - TYPEBOT_ENABLED=false
+      - OPENAI_ENABLED=false
+      - DIFY_ENABLED=false
+      - FLOWISE_ENABLED=false
+      - N8N_ENABLED=false
+      - EVOAI_ENABLED=false
+      # Así aparece en "Dispositivos vinculados" del celular del barbero.
+      - CONFIG_SESSION_PHONE_CLIENT=Tribio
+      - CONFIG_SESSION_PHONE_NAME=Chrome
+      - QRCODE_LIMIT=30
+      - DEL_INSTANCE=false
+      - LOG_LEVEL=ERROR,WARN
+      - LOG_BAILEYS=error
+      - LANGUAGE=es
+    volumes:
+      - evolution_instances:/evolution/instances
+    expose:
+      - "8080"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          node -e "require('http').get('http://127.0.0.1:8080/',r=>process.exit(r.statusCode<300?0:1)).on('error',()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - evolution_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${SERVICE_USER_POSTGRES}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=evolution
+    volumes:
+      - evolution_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  evolution_instances:
+  evolution_redis:
+  evolution_postgres:
