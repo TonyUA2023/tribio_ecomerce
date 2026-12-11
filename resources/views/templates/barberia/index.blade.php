@@ -59,12 +59,14 @@
     }
     if ($live) {
         $displayHours = [];
-        foreach ($store->barberHours()->whereNull('staff_user_id')->get() as $h) {
+        foreach ($store->barberHours()->whereNull('staff_user_id')->when(\App\Services\Barbershop\BarbershopSchema::barbersReady(), fn ($q) => $q->whereNull('barber_id'))->get() as $h) {
             $displayHours[$h->weekday][] = [$h->opens(), $h->closes()];
         }
     } else {
         $displayHours = array_map(fn ($h) => $h ? [$h] : null, $mb['hours']);
     }
+    // The team: with two or more barbers the customer picks one (or "Cualquiera"); with one, the page says who attends.
+    $bookTeam    = $live ? $store->bookingTeam()->map->publicCard()->values()->all() : [];
     $todayKey    = \App\Services\Barbershop\Availability::now()->format('Y-m-d');
     $bookingBase = rtrim($store->exists ? $store->url : url('/tienda/' . $store->slug), '/') . '/reservas';
     $bookingUrls = [
@@ -279,6 +281,21 @@
             .promo-badge { margin: 0 auto; width: 96px; height: 96px; }
             .promo .prices { justify-content: center; }
         }
+
+        /* Team: pick a barber (booking) and "Nuestro equipo" */
+        .barbers { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 4px; scrollbar-width: none; }
+        .barber { flex: 0 0 auto; width: 104px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); text-align: center; }
+        .barber.sel { border-color: var(--blue-2); background: rgba(74,149,214,.14); }
+        .barber .av { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; background: rgba(74,149,214,.16); color: var(--blue-2); font-weight: 800; margin-bottom: 4px; }
+        .barber b { font-size: 13px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .barber small { font-size: 11px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .team { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+        .team .member { flex: 0 1 220px; }
+        .member { padding: 22px; border-radius: var(--radius); border: 1px solid var(--line); background: linear-gradient(180deg, var(--card-2), var(--card)); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+        .member .av { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; font-family: 'Bebas Neue'; font-size: 36px; background: rgba(74,149,214,.14); color: var(--blue-2); margin-bottom: 8px; }
+        .member h3 { font-size: 18px; font-weight: 800; }
+        .member p { color: var(--muted); font-size: 13px; min-height: 18px; }
+        .member .btn { margin-top: 10px; }
 
         /* Services */
         .services { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
@@ -647,6 +664,29 @@
     </div>
 </section>
 
+{{-- ═══ Nuestro equipo (solo con dos o más barberos) ═══ --}}
+@if(count($bookTeam) > 1)
+<section id="equipo" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-scissors"/></svg> Equipo</span>
+            <h2 class="display">Elige a tu <span class="metal">barbero</span></h2>
+            <p>Reserva con quien ya conoces o deja que te atienda el primero libre.</p>
+        </div>
+        <div class="team">
+            @foreach($bookTeam as $member)
+                <article class="member reveal">
+                    @if($member['photo'])<img class="av" src="{{ $member['photo'] }}" alt="{{ $member['name'] }}" loading="lazy">@else<span class="av" aria-hidden="true">{{ $member['initials'] }}</span>@endif
+                    <h3>{{ $member['name'] }}</h3>
+                    <p>{{ $member['specialty'] }}</p>
+                    <button class="btn btn-ghost btn-sm" @click="bookWith(@js($member['id']))">Reservar con {{ $member['name'] }}</button>
+                </article>
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
 {{-- ═══ Club de fidelidad (exclusivo) ═══ --}}
 @if($club['enabled'])
 <section id="club" class="section" style="padding-top:0">
@@ -867,6 +907,23 @@
 
             {{-- Paso 2: día y hora --}}
             <div x-show="step === 2">
+                <template x-if="team.length > 1">
+                    <div>
+                        <p class="label">¿Con quién?</p>
+                        <div class="barbers" role="radiogroup" aria-label="Barbero">
+                            <button type="button" class="barber" :class="!barber && 'sel'" role="radio" :aria-checked="!barber" @click="barber = null">
+                                <span class="av any" aria-hidden="true">✂</span><b>Cualquiera</b><small>El primero libre</small>
+                            </button>
+                            <template x-for="b in team" :key="b.id">
+                                <button type="button" class="barber" :class="barber === b.id && 'sel'" role="radio" :aria-checked="barber === b.id" @click="barber = b.id">
+                                    <template x-if="b.photo"><img class="av" :src="b.photo" alt=""></template>
+                                    <template x-if="!b.photo"><span class="av" x-text="b.initials" aria-hidden="true"></span></template>
+                                    <b x-text="b.name"></b><small x-text="b.specialty || 'Barbero'"></small>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                </template>
                 <p class="label">Día</p>
                 <div class="days">
                     <template x-for="d in days" :key="d.key">
@@ -890,6 +947,7 @@
             <div x-show="step === 3">
                 <div class="summary">
                     <div><span>Servicio</span><span x-text="service()?.name"></span></div>
+                    <div x-show="team.length"><span>Te atiende</span><span x-text="barberLabel()"></span></div>
                     <div><span>Fecha</span><span x-text="dateLabel()"></span></div>
                     <div><span>Hora</span><span x-text="time ? fmt(time) : ''"></span></div>
                     <div><span>Precio</span><span x-text="'S/ ' + priceOf(service())"></span></div>
@@ -1038,6 +1096,7 @@
 <script>
     function barberPage() {
         const services = @json($bookServices);
+        const team = @json($bookTeam);
         const sampleHours = @json($mb['hours']);
         const live = @json($live);
         const today = @json($todayKey);
@@ -1055,7 +1114,7 @@
         const getJson = async url => { const r = await fetch(url, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error(r.status); return r.json(); };
 
         return {
-            open: false, step: 1, sel: null, usePromo: false, date: null, time: null,
+            open: false, step: 1, sel: null, usePromo: false, date: null, time: null, barber: null, team,
             customer: @json($customer),
             name: '', phone: '', acceptPrivacy: false, acceptWa: false, acceptPromos: false,
             saving: false, error: '', loading: false, slotList: [], dayCounts: {}, dayTimes: {}, daysOf: null, daysAt: 0, daysReq: null, booked: null,
@@ -1077,6 +1136,7 @@
                 }
                 this.$watch('date', () => this.loadSlots());
                 this.$watch('sel', () => this.loadDays());
+                this.$watch('barber', () => { this.time = null; this.loadDays(); });
                 this.resumePending();
                 this.resumePayment();
                 if (this.customer && live && sessionStorage.getItem(PENDING_CLUB)) { sessionStorage.removeItem(PENDING_CLUB); this.joinClub(); }
@@ -1103,6 +1163,7 @@
                 this.open = true;
                 if (id) this.loadDays();   // the "sel" watcher shares this same request
             },
+            bookWith(barberId) { this.barber = barberId; this.book(); },
             service() { return this.services.find(s => s.id === this.sel); },
             priceOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service) ? promo.price : s.price; },
             depositOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service && promo.deposit !== undefined) ? promo.deposit : s.deposit; },
@@ -1114,15 +1175,15 @@
             async loadDays(force = false) {
                 if (!this.sel) return;
                 if (!live) { this.pickDay(); return; }
-                const sel = this.sel;
+                const sel = this.agendaKey();
                 const fresh = this.daysOf === sel && Date.now() - this.daysAt < 60000;
                 if (!force && (fresh || (this.daysOf === sel && this.daysReq))) {
                     if (this.daysReq) await this.daysReq;
-                    if (this.sel === sel) this.pickDay();
+                    if (this.agendaKey() === sel) this.pickDay();
                     return;
                 }
                 this.daysOf = sel; this.daysAt = Date.now(); this.loading = true;
-                const req = this.daysReq = getJson(`${urls.days}?servicio=${sel}`).then(data => {
+                const req = this.daysReq = getJson(`${urls.days}?servicio=${this.sel}${this.barberQuery()}`).then(data => {
                     if (this.daysOf !== sel) return;
                     this.dayCounts = Object.fromEntries(data.days.map(d => [d.date, d.slots]));
                     this.dayTimes = Object.fromEntries(data.days.map(d => [d.date, d.times ?? null]));
@@ -1132,7 +1193,7 @@
                 });
                 await req;
                 if (this.daysReq === req) this.daysReq = null;
-                if (this.sel !== sel) return;
+                if (this.agendaKey() !== sel) return;
                 this.loading = false;
                 this.pickDay();
             },
@@ -1144,10 +1205,10 @@
                 this.slotList = [];
                 if (!this.sel || !this.date) return;
                 if (!live) { this.slotList = this.sampleSlots(); return; }
-                if (this.daysOf === this.sel && Array.isArray(this.dayTimes[this.date])) { this.slotList = this.dayTimes[this.date]; return; }
+                if (this.daysOf === this.agendaKey() && Array.isArray(this.dayTimes[this.date])) { this.slotList = this.dayTimes[this.date]; return; }
                 this.loading = true;
                 try {
-                    const data = await getJson(`${urls.slots}?servicio=${this.sel}&fecha=${this.date}`);
+                    const data = await getJson(`${urls.slots}?servicio=${this.sel}&fecha=${this.date}${this.barberQuery()}`);
                     if (data.date === this.date) this.slotList = data.slots;
                 } catch (e) { this.error = 'No pudimos cargar los horarios. Revisa tu conexión.'; }
                 this.loading = false;
@@ -1163,6 +1224,13 @@
                 return out;
             },
             get slots() { return this.slotList; },
+            // Days and times depend on the service and on who cuts (or "Cualquiera").
+            agendaKey() { return `${this.sel}|${this.barber || ''}`; },
+            barberQuery() { return this.barber ? `&barbero=${this.barber}` : ''; },
+            barberLabel() {
+                if (this.team.length === 1) return this.team[0].name;
+                return this.team.find(b => b.id === this.barber)?.name || 'El primero libre';
+            },
 
             fmt(t) { let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return `${h}:${pad(m)} ${ap}`; },
             dateLabel(key = this.date) { const d = this.days.find(x => x.key === key); return d ? d.date.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }) : key; },
@@ -1174,13 +1242,13 @@
             mode() { return !this.customer ? 'guest' : (this.customer.profile_complete ? 'ready' : 'complete'); },
             title() {
                 if (this.step === 4) return ({ confirmed: '¡Cita confirmada!', reported: '¡Aviso recibido!', pay: 'Paga tu anticipo', expired: 'Turno liberado', cancelled: 'Reserva cancelada' })[this.phase()];
-                return this.step === 1 ? 'Elige tu servicio' : this.step === 2 ? 'Elige día y hora' : ({ guest: 'Crea tu cuenta', complete: 'Completa tu cuenta', ready: 'Confirma tu reserva' })[this.mode()];
+                return this.step === 1 ? 'Elige tu servicio' : this.step === 2 ? (this.team.length > 1 ? '¿Con quién y cuándo?' : 'Elige día y hora') : ({ guest: 'Crea tu cuenta', complete: 'Completa tu cuenta', ready: 'Confirma tu reserva' })[this.mode()];
             },
             canComplete() { return this.name.length >= 3 && this.phoneOk() && (this.customer?.terms_accepted || this.acceptPrivacy); },
 
             // La reserva elegida sobrevive al ida y vuelta con Google.
             goGoogle() {
-                sessionStorage.setItem(PENDING, JSON.stringify({ sel: this.sel, usePromo: this.usePromo, date: this.date, time: this.time }));
+                sessionStorage.setItem(PENDING, JSON.stringify({ sel: this.sel, usePromo: this.usePromo, date: this.date, time: this.time, barber: this.barber }));
                 window.location.href = urls.google;
             },
             async resumePending() {
@@ -1190,7 +1258,7 @@
                 sessionStorage.removeItem(PENDING);
                 if (new URLSearchParams(location.search).has('tribio_pass_login')) history.replaceState(null, '', location.pathname + location.hash);
                 if (!this.services.find(s => s.id === p.sel)) return;
-                this.sel = p.sel; this.usePromo = !!p.usePromo; this.open = true; this.step = 2;
+                this.sel = p.sel; this.usePromo = !!p.usePromo; this.barber = this.team.some(b => b.id === p.barber) ? p.barber : null; this.open = true; this.step = 2;
                 await this.loadDays();
                 this.date = p.date; await this.loadSlots();
                 if (this.slots.includes(p.time)) { this.time = p.time; this.step = 3; }
@@ -1226,7 +1294,7 @@
                     const res = await fetch(urls.store, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() },
-                        body: JSON.stringify({ servicio: s.id, fecha: this.date, hora: this.time, promo: this.usePromo && s.id === promo.service ? promo.id : null }),
+                        body: JSON.stringify({ servicio: s.id, fecha: this.date, hora: this.time, barbero: this.barber, promo: this.usePromo && s.id === promo.service ? promo.id : null }),
                     });
                     const data = await res.json().catch(() => ({}));
                     if (res.status === 401) { this.customer = null; return; }

@@ -48,12 +48,21 @@ class AgendaController extends Controller
         $from = $day->setTimezone($appTz);
         $to = $day->addDay()->setTimezone($appTz);
 
-        $appointments = $store->appointments()->with('contact')
+        $team = $store->bookingTeam();
+        // "Su agenda": one barber's day (appointments from before the team count as the first barber's).
+        $barber = $team->firstWhere('id', $request->integer('barbero'));
+        $whose = fn (Appointment $a) => (int) ($a->barber_id ?? $team->first()?->id);
+
+        $appointments = $store->appointments()->with($team->isNotEmpty() ? ['contact', 'barber'] : ['contact'])
             ->where('starts_at', '>=', $from)->where('starts_at', '<', $to)
             ->orderBy('starts_at')->get()
             // Unpaid online holds that already ran out are noise: the slot is free again.
             ->reject(fn (Appointment $a) => $a->status === Appointment::PENDING_PAYMENT && !$a->deposit_reported_at
                 && $a->hold_expires_at && $a->hold_expires_at->isPast());
+        $dayAll = $appointments;
+        if ($barber) {
+            $appointments = $appointments->filter(fn (Appointment $a) => $whose($a) === $barber->id)->values();
+        }
 
         $toVerify = $store->appointments()->where('status', Appointment::PENDING_PAYMENT)
             ->whereNull('deposit_paid_at')->whereNotNull('deposit_reported_at')
@@ -61,8 +70,9 @@ class AgendaController extends Controller
 
         $todayFrom = Availability::now()->startOfDay()->setTimezone($appTz);
         $todayTo = Availability::now()->startOfDay()->addDay()->setTimezone($appTz);
-        $collected = (float) $store->appointments()->whereBetween('deposit_paid_at', [$todayFrom, $todayTo])->sum('deposit_amount')
-            + (float) $store->appointments()->whereBetween('balance_paid_at', [$todayFrom, $todayTo])
+        $mine = fn () => $store->appointments()->when($barber, fn ($q) => $q->where('barber_id', $barber->id));
+        $collected = (float) $mine()->whereBetween('deposit_paid_at', [$todayFrom, $todayTo])->sum('deposit_amount')
+            + (float) $mine()->whereBetween('balance_paid_at', [$todayFrom, $todayTo])
                 ->selectRaw('COALESCE(SUM(price - CASE WHEN deposit_paid_at IS NULL THEN 0 ELSE deposit_amount END), 0) as total')->value('total');
 
         $active = $appointments->whereNotIn('status', [Appointment::CANCELLED, Appointment::NO_SHOW]);
@@ -72,7 +82,16 @@ class AgendaController extends Controller
                 ->whereIn('contact_id', $appointments->pluck('contact_id')->filter())->get()->keyBy('contact_id')
             : collect();
 
-        $windows = $this->availability->windows($store->load('barberHours'), $day);
+        $store->load('barberHours');
+        if ($team->isEmpty()) {
+            $windows = $this->availability->windows($store, $day);
+            $workWindows = $windows;
+        } else {
+            // Each barber's hours: the day is as long as the team works, and every chair-hour counts.
+            $perBarber = ($barber ? collect([$barber]) : $team)->mapWithKeys(fn ($b) => [$b->id => $this->availability->windows($store, $day, null, $b)]);
+            $workWindows = $perBarber->flatten(1)->all();
+            $windows = $this->availability->merge($workWindows);
+        }
 
         return view('dashboard.barberia.agenda.index', [
             'store'        => $store,
@@ -90,7 +109,7 @@ class AgendaController extends Controller
                 'collected' => round($collected, 2),
                 'expected'  => round((float) $active->sum('price'), 2),
             ],
-            'occupancy'    => $this->occupancy($active, $windows),
+            'occupancy'    => $this->occupancy($active, $workWindows),
             'next'         => $this->nextUp($active),
             'byService'    => $active->groupBy('service_name')
                 ->map(fn ($group, $name) => ['name' => $name, 'count' => $group->count(), 'total' => (float) $group->sum('price')])
@@ -100,6 +119,13 @@ class AgendaController extends Controller
             'members'      => $members,
             'clubTarget'   => $club->settings($store)['stamps'],
             'setup'        => $this->setup($store),
+            'team'         => $team,
+            'barber'       => $barber,
+            'byBarber'     => $team->count() > 1 ? $team->map(function ($b) use ($dayAll, $whose) {
+                $theirs = $dayAll->filter(fn (Appointment $a) => $whose($a) === $b->id && !in_array($a->status, [Appointment::CANCELLED, Appointment::NO_SHOW], true));
+
+                return ['barber' => $b, 'count' => $theirs->count(), 'done' => $theirs->where('status', Appointment::COMPLETED)->count(), 'total' => (float) $theirs->sum('price')];
+            })->values() : collect(),
         ]);
     }
 
@@ -119,6 +145,7 @@ class AgendaController extends Controller
             'deposit_method' => ['nullable', Rule::in(array_keys(self::METHODS))],
             'overbook'       => 'nullable|boolean',
             'notes'          => 'nullable|string|max:300',
+            'barber_id'      => ['nullable', 'integer', Rule::in($store->bookingTeam()->pluck('id')->all())],
         ], ['phone.regex' => 'El celular debe tener 9 dígitos y empezar con 9.'], [
             'service_id' => 'servicio', 'date' => 'fecha', 'time' => 'hora', 'name' => 'nombre', 'phone' => 'celular',
         ]);
@@ -136,13 +163,16 @@ class AgendaController extends Controller
             $appointment = $this->booking->bookAtShop(
                 $store, BarberService::findOrFail($data['service_id']), Availability::at($data['date'], $data['time']), $customer, Auth::user(),
                 $data['source'], $data['deposit'], $data['deposit_method'] ?? null, $request->boolean('overbook'), $data['notes'] ?? null,
+                !empty($data['barber_id']) ? (int) $data['barber_id'] : null,
             );
         } catch (BookingException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }
 
+        $with = $appointment->barber_id ? ' con ' . $appointment->barber?->name : '';
+
         return redirect()->route('dashboard.barberia.agenda.index', ['fecha' => $data['date']])
-            ->with('success', "Cita agendada: {$appointment->customer_name} · {$appointment->service_name} a las {$data['time']}.");
+            ->with('success', "Cita agendada: {$appointment->customer_name} · {$appointment->service_name} a las {$data['time']}{$with}.");
     }
 
     /** Moves an appointment along. */
@@ -151,7 +181,8 @@ class AgendaController extends Controller
         $store = $this->shop();
         abort_if((int) $cita->store_id !== (int) $store->id, 403);
         $data = $request->validate([
-            'action' => 'required|in:arrived,complete,no_show,cancel,confirm_deposit,reject_deposit,deposit_paid',
+            'action' => 'required|in:arrived,complete,no_show,cancel,confirm_deposit,reject_deposit,deposit_paid,reassign',
+            'barber_id' => ['required_if:action,reassign', 'nullable', 'integer', Rule::in($store->bookingTeam()->pluck('id')->all())],
             'method' => ['nullable', Rule::in(array_keys(self::METHODS))],
             'reason' => 'nullable|string|max:150',
             'reward' => 'nullable|boolean',
@@ -166,6 +197,7 @@ class AgendaController extends Controller
                 'cancel_reason' => ($data['reason'] ?? null) ?: 'Cancelada por la barbería.',
             ], 'Cita cancelada. El horario quedó libre.'),
             'confirm_deposit', 'deposit_paid' => $this->confirmDeposit($cita, $data['action'] === 'deposit_paid' ? ($data['method'] ?? 'efectivo') : null),
+            'reassign' => $this->reassign($store, $cita, (int) $data['barber_id'], $request->boolean('overbook')),
             'reject_deposit' => $cita->depositReported()
                 ? tap('Pago rechazado. La reserva se canceló y el horario quedó libre.', fn () => $this->deposits->rejectReported($cita))
                 : null,
@@ -181,7 +213,8 @@ class AgendaController extends Controller
         $request->validate(['servicio' => 'required|integer', 'fecha' => 'required|date_format:Y-m-d']);
         $service = BarberService::where('store_id', $store->id)->findOrFail($request->integer('servicio'));
         $day = Availability::day($request->query('fecha'));
-        $slots = $this->availability->slots($store, $service, $day, online: false);
+        $barberId = $store->bookingTeam()->contains('id', $request->integer('barbero')) ? $request->integer('barbero') : null;
+        $slots = $this->availability->slots($store, $service, $day, false, null, $barberId);
         // Today, times already gone are no use (the "Atender ahora" button covers a walk-in).
         if ($day->isSameDay(Availability::now())) {
             $cutoff = Availability::now()->subMinutes(10)->format('H:i');
@@ -209,6 +242,22 @@ class AgendaController extends Controller
             'local'  => preg_replace('/^51(?=9\d{8}$)/', '', (string) $c->phone),
             'visits' => $c->visits,
         ])]);
+    }
+
+    /** Hands an appointment to another barber, if they are free then (or as a sobreturno). */
+    private function reassign(Store $store, Appointment $cita, int $barberId, bool $overbook): ?string
+    {
+        if (!in_array($cita->status, [Appointment::CONFIRMED, Appointment::PENDING_PAYMENT, Appointment::IN_SERVICE], true)) {
+            return null;
+        }
+        $to = $store->bookingTeam()->firstWhere('id', $barberId);
+        $free = $this->availability->barberWithRoom($store, CarbonImmutable::instance($cita->starts_at), (int) $cita->duration_minutes, $cita->id, $barberId);
+        if (!$free && !$overbook) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['barber_id' => "{$to->name} ya tiene una cita a esa hora."]);
+        }
+        $cita->update(['barber_id' => $to->id]);
+
+        return "Listo: {$cita->customer_name} ahora se atiende con {$to->name}.";
     }
 
     /**

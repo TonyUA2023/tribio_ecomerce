@@ -24,7 +24,7 @@ class Booking
      * Online booking by a customer with a complete Tribio Pass. With a deposit the slot is held for
      * hold_minutes while it is paid (pending_payment); without one it is confirmed straight away.
      */
-    public function bookOnline(Store $store, BarberService $service, string $date, string $time, User $customer, ?BarberPromotion $promotion = null): Appointment
+    public function bookOnline(Store $store, BarberService $service, string $date, string $time, User $customer, ?BarberPromotion $promotion = null, ?int $barberId = null): Appointment
     {
         $this->guardService($store, $service);
         $start = $this->parse($date, $time);
@@ -32,9 +32,19 @@ class Booking
             $this->guardPromotion($store, $service, $promotion, $customer);
         }
 
-        return DB::transaction(function () use ($store, $service, $start, $customer, $promotion) {
+        return DB::transaction(function () use ($store, $service, $start, $customer, $promotion, $barberId) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
-            if (!in_array($start->format('H:i'), $this->availability->slots($store, $service, $start->startOfDay()), true)) {
+            $barber = null;
+            if ($store->bookingTeam()->isNotEmpty()) {
+                // The barber the customer picked, or "Cualquiera": whoever is free, least busy that day first.
+                $free = $this->availability->freeBarbers($store, $service, $start);
+                $barber = $barberId ? $free->firstWhere('id', $barberId) : $free->first();
+                if (!$barber) {
+                    throw new BookingException($barberId && $free->isNotEmpty()
+                        ? 'Ese barbero ya no está libre a esa hora. Elige otra hora o reserva con «Cualquiera».'
+                        : 'Ese horario ya no está disponible. Elige otro, por favor.');
+                }
+            } elseif (!in_array($start->format('H:i'), $this->availability->slots($store, $service, $start->startOfDay()), true)) {
                 throw new BookingException('Ese horario ya no está disponible. Elige otro, por favor.');
             }
             if (Appointment::where('store_id', $store->id)->where('user_id', $customer->id)
@@ -59,7 +69,7 @@ class Booking
                 'hold_expires_at' => $deposit > 0 ? now()->addMinutes($store->bookingSetting('hold_minutes')) : null,
                 'promo_applied'       => $promotion !== null,
                 'barber_promotion_id' => $promotion?->id,
-            ]);
+            ] + ($barber ? ['barber_id' => $barber->id] : []));
         });
     }
 
@@ -70,14 +80,23 @@ class Booking
      * @param  array{name: string, phone?: ?string, user_id?: ?int, contact_id?: ?int, notify?: bool}  $customer  notify: el cliente aceptó avisos por WhatsApp
      * @param  string  $deposit  'paid' (cobrado en el local) | 'waived' (sin anticipo) | 'pending' (se le enviará el enlace)
      */
-    public function bookAtShop(Store $store, BarberService $service, CarbonImmutable $start, array $customer, User $by, string $source = Appointment::SOURCE_LOCAL, string $deposit = 'waived', ?string $depositMethod = null, bool $overbook = false, ?string $notes = null): Appointment
+    public function bookAtShop(Store $store, BarberService $service, CarbonImmutable $start, array $customer, User $by, string $source = Appointment::SOURCE_LOCAL, string $deposit = 'waived', ?string $depositMethod = null, bool $overbook = false, ?string $notes = null, ?int $barberId = null): Appointment
     {
         $this->guardService($store, $service, activeOnly: false);
         $start = $start->setTimezone(Availability::tz())->setSeconds(0);
 
-        return DB::transaction(function () use ($store, $service, $start, $customer, $by, $source, $deposit, $depositMethod, $overbook, $notes) {
+        return DB::transaction(function () use ($store, $service, $start, $customer, $by, $source, $deposit, $depositMethod, $overbook, $notes, $barberId) {
             $store = Store::whereKey($store->id)->lockForUpdate()->firstOrFail();
-            if (!$overbook && !$this->availability->hasRoom($store, $start, (int) $service->duration_minutes)) {
+            $team = $store->bookingTeam();
+            $barber = null;
+            if ($team->isNotEmpty()) {
+                $barber = $this->availability->barberWithRoom($store, $start, (int) $service->duration_minutes, null, $barberId);
+                if (!$barber && !$overbook) {
+                    throw new BookingException(($barberId ? 'Ese barbero ya tiene una cita a esa hora.' : 'Todos los barberos están ocupados a esa hora.')
+                        . ' Marca "Sobreturno" si igual quieres agendarlo.');
+                }
+                $barber ??= $barberId ? $team->firstWhere('id', $barberId) : $team->first();
+            } elseif (!$overbook && !$this->availability->hasRoom($store, $start, (int) $service->duration_minutes)) {
                 throw new BookingException('Ese horario ya está ocupado. Marca "Sobreturno" si igual quieres agendarlo.');
             }
 
@@ -99,7 +118,7 @@ class Booking
                 'hold_expires_at' => $deposit === 'pending' && $amount > 0 ? now()->addDay() : null,
                 'created_by'      => $by->id,
                 'notes'           => $notes,
-            ]);
+            ] + ($barber ? ['barber_id' => $barber->id] : []));
         });
     }
 

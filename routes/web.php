@@ -174,6 +174,9 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
         Route::resource('servicios', \App\Http\Controllers\Dashboard\Barbershop\ServiceController::class)->except('show');
         Route::post('/servicios/{servicio}/visible', [\App\Http\Controllers\Dashboard\Barbershop\ServiceController::class, 'toggle'])->name('servicios.toggle');
         Route::post('/servicios/{servicio}/mover', [\App\Http\Controllers\Dashboard\Barbershop\ServiceController::class, 'move'])->name('servicios.move');
+        Route::resource('barberos', \App\Http\Controllers\Dashboard\Barbershop\BarberController::class)->except(['show', 'create'])->parameters(['barberos' => 'barbero']);
+        Route::post('/barberos/{barbero}/activo', [\App\Http\Controllers\Dashboard\Barbershop\BarberController::class, 'toggle'])->name('barberos.toggle');
+        Route::post('/barberos/{barbero}/mover', [\App\Http\Controllers\Dashboard\Barbershop\BarberController::class, 'move'])->name('barberos.move');
         Route::get('/agenda', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'index'])->name('agenda.index');
         Route::get('/agenda/horarios', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'slots'])->name('agenda.slots');
         Route::get('/agenda/clientes', [\App\Http\Controllers\Dashboard\Barbershop\AgendaController::class, 'customers'])->name('agenda.customers');

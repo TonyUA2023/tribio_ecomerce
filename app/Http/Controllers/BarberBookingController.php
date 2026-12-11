@@ -35,7 +35,7 @@ class BarberBookingController extends Controller
     {
         [$store, $service] = $this->resolve($request, $slug);
 
-        return response()->json(['days' => $this->availability->days($store, $service, 14)]);
+        return response()->json(['days' => $this->availability->days($store, $service, 14, $this->barberId($request))]);
     }
 
     /** GET …/reservas/horarios?servicio=ID&fecha=YYYY-MM-DD */
@@ -46,7 +46,7 @@ class BarberBookingController extends Controller
 
         return response()->json([
             'date'  => $request->query('fecha'),
-            'slots' => $this->availability->slots($store, $service, Availability::day($request->query('fecha'))),
+            'slots' => $this->availability->slots($store, $service, Availability::day($request->query('fecha')), true, null, $this->barberId($request)),
         ]);
     }
 
@@ -73,7 +73,7 @@ class BarberBookingController extends Controller
             if (!empty($data['promo']) && !$promotion) {
                 throw new BookingException('Esa promoción ya no está vigente. Puedes reservar con el precio normal.');
             }
-            $appointment = $this->booking->bookOnline($store, $service, $data['fecha'], $data['hora'], $user, $promotion);
+            $appointment = $this->booking->bookOnline($store, $service, $data['fecha'], $data['hora'], $user, $promotion, $this->barberId($request));
         } catch (BookingException $e) {
             return response()->json(['message' => $e->getMessage(), 'code' => 'slot'], 422);
         }
@@ -198,6 +198,7 @@ class BarberBookingController extends Controller
             'status_label'    => $a->statusLabel(),
             'service'         => $a->service_name,
             'service_id'      => $a->barber_service_id,
+            'barber'          => $a->barber_id ? $a->barber?->name : null,
             'date'            => $start->format('Y-m-d'),
             'time'            => $start->format('H:i'),
             'price'           => (float) $a->price,
@@ -226,6 +227,14 @@ class BarberBookingController extends Controller
         abort_unless($store->isBarbershop(), 404);
 
         return $store;
+    }
+
+    /** ?barbero=ID — the barber the customer picked; empty = "Cualquiera". */
+    private function barberId(Request $request): ?int
+    {
+        $id = (int) $request->input('barbero', $request->query('barbero'));
+
+        return $id > 0 ? $id : null;
     }
 
     /** @return array{0: Store, 1: BarberService} */

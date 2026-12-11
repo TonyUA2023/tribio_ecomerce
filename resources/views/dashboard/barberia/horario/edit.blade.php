@@ -16,36 +16,7 @@
             <h2 class="text-white font-bold text-lg">Horario de atención</h2>
             <p class="text-white/50 text-sm">Tus horas normales de cada semana. Usa el segundo turno si cierras para almorzar.</p>
         </div>
-        @foreach(\App\Models\BarberHour::DAYS as $num => $name)
-            @php
-                $rows = $hours->get($num, collect())->values();
-                $open = old("days.$num.open", $rows->isNotEmpty());
-            @endphp
-            <div class="rounded-xl p-3" style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)" x-data="{ open: {{ $open ? 'true' : 'false' }}, split: {{ $rows->count() > 1 ? 'true' : 'false' }} }">
-                <div class="flex flex-wrap items-center gap-3">
-                    <label class="flex items-center gap-2 w-32 text-white font-medium">
-                        <input type="checkbox" name="days[{{ $num }}][open]" value="1" x-model="open"> {{ $name }}
-                    </label>
-                    <template x-if="open">
-                        <div class="flex flex-wrap items-center gap-2 text-sm">
-                            <input type="time" name="days[{{ $num }}][windows][0][opens]" value="{{ old("days.$num.windows.0.opens", $rows->get(0)?->opens() ?? '10:00') }}" class="input-field py-1" style="width:8.25rem;min-width:8.25rem;padding-left:.6rem;padding-right:.4rem" aria-label="{{ $name }} abre">
-                            <span class="text-white/40">a</span>
-                            <input type="time" name="days[{{ $num }}][windows][0][closes]" value="{{ old("days.$num.windows.0.closes", $rows->get(0)?->closes() ?? '20:00') }}" class="input-field py-1" style="width:8.25rem;min-width:8.25rem;padding-left:.6rem;padding-right:.4rem" aria-label="{{ $name }} cierra">
-                            <template x-if="split">
-                                <span class="flex items-center gap-2">
-                                    <span class="text-white/40">y</span>
-                                    <input type="time" name="days[{{ $num }}][windows][1][opens]" value="{{ old("days.$num.windows.1.opens", $rows->get(1)?->opens() ?? '15:00') }}" class="input-field py-1" style="width:8.25rem;min-width:8.25rem;padding-left:.6rem;padding-right:.4rem" aria-label="{{ $name }} segundo turno abre">
-                                    <span class="text-white/40">a</span>
-                                    <input type="time" name="days[{{ $num }}][windows][1][closes]" value="{{ old("days.$num.windows.1.closes", $rows->get(1)?->closes() ?? '21:00') }}" class="input-field py-1" style="width:8.25rem;min-width:8.25rem;padding-left:.6rem;padding-right:.4rem" aria-label="{{ $name }} segundo turno cierra">
-                                </span>
-                            </template>
-                            <button type="button" class="text-xs text-tribio-cyan underline" @click="split = !split" x-text="split ? 'Quitar 2.º turno' : '+ 2.º turno'"></button>
-                        </div>
-                    </template>
-                    <span x-show="!open" class="text-white/40 text-sm">Cerrado</span>
-                </div>
-            </div>
-        @endforeach
+        @include('dashboard.barberia._week', ['hours' => $hours])
         <button type="submit" class="btn-primary">Guardar horario</button>
     </form>
 
@@ -55,9 +26,18 @@
               x-data="{ kind: '{{ old('kind', 'closed') }}', allDay: {{ old('all_day') ? 'true' : 'false' }}, weekly: {{ old('weekly') ? 'true' : 'false' }} }">
             @csrf
             <div>
-                <h2 class="text-white font-bold text-lg">Mis horas libres</h2>
+                <h2 class="text-white font-bold text-lg">{{ $team->isNotEmpty() ? 'Horas libres' : 'Mis horas libres' }}</h2>
                 <p class="text-white/50 text-sm">Bloquea horas en que no atiendes (almuerzo, un trámite, vacaciones) o abre horas extra fuera de tu horario.</p>
             </div>
+            @if($team->isNotEmpty())
+            <div>
+                <label class="input-label" for="b-barber">¿Para quién?</label>
+                <select id="b-barber" name="barber_id" class="input-field">
+                    <option value="">Todo el local</option>
+                    @foreach($team as $member)<option value="{{ $member->id }}" @selected((int) old('barber_id') === $member->id)>{{ $member->name }}</option>@endforeach
+                </select>
+            </div>
+            @endif
             <div class="flex gap-2">
                 <label class="btn-ghost py-1 px-3 text-sm cursor-pointer" :class="kind === 'closed' && 'ring-2 ring-amber-500'"><input type="radio" name="kind" value="closed" x-model="kind" class="sr-only"> No atiendo</label>
                 <label class="btn-ghost py-1 px-3 text-sm cursor-pointer" :class="kind === 'open' && 'ring-2 ring-amber-500'"><input type="radio" name="kind" value="open" x-model="kind" class="sr-only"> Abrir horas extra</label>
@@ -100,7 +80,7 @@
                 @foreach($blocks as $block)
                     <div class="flex items-center gap-3 py-2 text-sm">
                         <span class="badge {{ $block->kind === 'open' ? 'badge-gold' : '' }}">{{ $block->kind === 'open' ? 'Extra' : 'Libre' }}</span>
-                        <span class="flex-1 text-white/80">{{ $block->describe() }}@if($block->reason) <span class="text-white/40">· {{ $block->reason }}</span>@endif</span>
+                        <span class="flex-1 text-white/80">@if($block->barber)<strong class="text-white">{{ $block->barber->name }}:</strong> @endif{{ $block->describe() }}@if($block->reason) <span class="text-white/40">· {{ $block->reason }}</span>@endif</span>
                         <button type="submit" form="del-block-{{ $block->id }}" class="text-red-400 text-xs underline">Quitar</button>
                     </div>
                 @endforeach
@@ -119,11 +99,20 @@
                 <p class="text-white/50 text-sm">Cómo se reparten los turnos en tu página.</p>
             </div>
             <div class="grid sm:grid-cols-2 gap-3">
+                @if($team->isNotEmpty())
+                    <input type="hidden" name="capacity" value="{{ $settings['capacity'] }}">
+                    <div>
+                        <p class="input-label">Clientes atendidos a la vez</p>
+                        <p class="text-white text-sm font-semibold">{{ $team->count() }} — uno por barbero</p>
+                        <p class="text-white/40 text-xs mt-1">Lo define tu equipo en <a href="{{ route('dashboard.barberia.barberos.index') }}" class="underline">Barberos</a>.</p>
+                    </div>
+                @else
                 <div>
                     <label class="input-label" for="s-cap">Clientes atendidos a la vez</label>
                     <input id="s-cap" type="number" min="1" max="20" name="capacity" value="{{ old('capacity', $settings['capacity']) }}" class="input-field">
-                    <p class="text-white/40 text-xs mt-1">Sillas o barberos trabajando al mismo tiempo.</p>
+                    <p class="text-white/40 text-xs mt-1">Sillas trabajando al mismo tiempo.@if(\App\Services\Barbershop\BarbershopSchema::barbersReady()) Si tienes equipo, mejor agrega a cada uno en <a href="{{ route('dashboard.barberia.barberos.index') }}" class="underline">Barberos</a>.@endif</p>
                 </div>
+                @endif
                 <div>
                     <label class="input-label" for="s-step">Turnos cada</label>
                     <select id="s-step" name="slot_minutes" class="input-field">

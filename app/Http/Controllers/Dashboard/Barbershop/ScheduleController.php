@@ -8,10 +8,12 @@ use App\Models\BarberHour;
 use App\Models\BarberTimeBlock;
 use App\Models\Store;
 use App\Services\Barbershop\Availability;
+use App\Services\Barbershop\BarbershopSchema;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -28,8 +30,10 @@ class ScheduleController extends Controller
     public function edit()
     {
         $store = $this->store();
-        $hours = $store->barberHours()->whereNull('staff_user_id')->get()->groupBy('weekday');
+        $team = $store->bookingTeam();
+        $hours = $this->shopHours($store->barberHours())->get()->groupBy('weekday');
         $blocks = $store->barberTimeBlocks()->whereNull('staff_user_id')
+            ->when(BarbershopSchema::barbersReady(), fn ($q) => $q->with('barber'))
             ->where(fn ($q) => $q->where('ends_at', '>=', now())->orWhere(fn ($w) => $w->where('weekly', true)
                 ->where(fn ($u) => $u->whereNull('repeat_until')->orWhere('repeat_until', '>=', now()->toDateString()))))
             ->orderBy('starts_at')->get();
@@ -38,6 +42,7 @@ class ScheduleController extends Controller
             'store'    => $store,
             'hours'    => $hours,
             'blocks'   => $blocks,
+            'team'     => $team,
             'settings' => collect(Store::BOOKING_DEFAULTS)->mapWithKeys(fn ($v, $k) => [$k => $store->bookingSetting($k)]),
             'today'    => Availability::now()->format('Y-m-d'),
             'notices'  => $this->notices($store),
@@ -84,6 +89,25 @@ class ScheduleController extends Controller
     public function updateHours(Request $request)
     {
         $store = $this->store();
+        $rows = self::hoursFrom($request, $store);
+
+        DB::transaction(function () use ($store, $rows) {
+            // Only the shop's hours: a barber's own schedule is kept.
+            $this->shopHours(BarberHour::where('store_id', $store->id))->delete();
+            if ($rows) {
+                BarberHour::insert($rows);
+            }
+        });
+
+        return back()->with('success', 'Horario guardado. Tu página ya muestra los nuevos turnos.');
+    }
+
+    /**
+     * Rows of a weekly schedule sent as days[weekday] = {open, windows: [{opens, closes}, …]}
+     * (the shop's, or a barber's own when $barberId).
+     */
+    public static function hoursFrom(Request $request, Store $store, ?int $barberId = null): array
+    {
         $request->validate([
             'days'                     => 'required|array',
             'days.*.windows'           => 'nullable|array|max:2',
@@ -98,7 +122,7 @@ class ScheduleController extends Controller
                 continue;
             }
             $previousClose = null;
-            foreach ((array) ($day['windows'] ?? []) as $i => $window) {
+            foreach ((array) ($day['windows'] ?? []) as $window) {
                 if (empty($window['opens']) && empty($window['closes'])) {
                     continue;
                 }
@@ -109,18 +133,18 @@ class ScheduleController extends Controller
                     throw ValidationException::withMessages(["days.$weekday" => BarberHour::DAYS[$weekday] . ': el segundo turno debe empezar después del primero.']);
                 }
                 $previousClose = $window['closes'];
-                $rows[] = ['store_id' => $store->id, 'weekday' => $weekday, 'opens_at' => $window['opens'], 'closes_at' => $window['closes'], 'created_at' => now(), 'updated_at' => now()];
+                $rows[] = ['store_id' => $store->id, 'weekday' => $weekday, 'opens_at' => $window['opens'], 'closes_at' => $window['closes'], 'created_at' => now(), 'updated_at' => now()]
+                    + ($barberId ? ['barber_id' => $barberId] : []);
             }
         }
 
-        DB::transaction(function () use ($store, $rows) {
-            BarberHour::where('store_id', $store->id)->whereNull('staff_user_id')->delete();
-            if ($rows) {
-                BarberHour::insert($rows);
-            }
-        });
+        return $rows;
+    }
 
-        return back()->with('success', 'Horario guardado. Tu página ya muestra los nuevos turnos.');
+    /** The shop's own weekly hours (not a barber's own schedule). */
+    private function shopHours($query)
+    {
+        return $query->whereNull('staff_user_id')->when(BarbershopSchema::barbersReady(), fn ($q) => $q->whereNull('barber_id'));
     }
 
     /** Time off (closed) or extra hours (open), one-off or every week. */
@@ -137,7 +161,8 @@ class ScheduleController extends Controller
             'weekly'       => 'nullable|boolean',
             'repeat_until' => 'nullable|date_format:Y-m-d|after_or_equal:date',
             'reason'       => 'nullable|string|max:120',
-        ], [], ['date' => 'fecha', 'end_date' => 'fecha final', 'start_time' => 'hora de inicio', 'end_time' => 'hora de fin', 'repeat_until' => 'repetir hasta']);
+            'barber_id'    => ['nullable', 'integer', Rule::in($store->bookingTeam()->pluck('id')->all())],
+        ], [], ['barber_id' => 'barbero', 'date' => 'fecha', 'end_date' => 'fecha final', 'start_time' => 'hora de inicio', 'end_time' => 'hora de fin', 'repeat_until' => 'repetir hasta']);
 
         $allDay = $request->boolean('all_day');
         $weekly = $request->boolean('weekly');
@@ -157,9 +182,12 @@ class ScheduleController extends Controller
             'repeat_until' => $weekly ? ($data['repeat_until'] ?? null) : null,
             'reason'       => $data['reason'] ?? null,
             'created_by'   => Auth::id(),
-        ]);
+        ] + (!empty($data['barber_id']) ? ['barber_id' => (int) $data['barber_id']] : []));
 
-        $message = $data['kind'] === 'closed' ? 'Horas bloqueadas: nadie podrá reservar en ese horario.' : 'Horas extra abiertas para reservar.';
+        $who = $block->barber_id ? $store->bookingTeam()->firstWhere('id', $block->barber_id)?->name : null;
+        $message = $data['kind'] === 'closed'
+            ? ($who ? "Horas bloqueadas para {$who}: nadie podrá reservar con él/ella en ese horario." : 'Horas bloqueadas: nadie podrá reservar en ese horario.')
+            : ($who ? "Horas extra abiertas para {$who}." : 'Horas extra abiertas para reservar.');
         if ($data['kind'] === 'closed' && ($clashes = $this->clashes($store, $block))) {
             return back()->with('success', $message)->with('info', "Ojo: ya tienes {$clashes} cita(s) en ese horario. Revísalas en la agenda para reprogramarlas o cancelarlas avisando al cliente.");
         }
@@ -195,6 +223,7 @@ class ScheduleController extends Controller
     private function clashes(Store $store, BarberTimeBlock $block): int
     {
         $appointments = Appointment::where('store_id', $store->id)->occupying()->where('ends_at', '>', now())
+            ->when($block->barber_id, fn ($q) => $q->where('barber_id', $block->barber_id))
             ->where('starts_at', '<', $block->weekly ? now()->addDays(90) : $block->ends_at)->get();
 
         return $appointments->filter(function (Appointment $a) use ($block) {

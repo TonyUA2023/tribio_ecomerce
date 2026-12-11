@@ -215,6 +215,10 @@ class LinkedWhatsapp
     {
         $values = $this->templates->values($appointment->contact, appointment: $appointment);
         $values['nombre'] = $values['nombre'] ?: 'hola';
+        // A shop with a team says who cuts: "Corte clásico con Luis".
+        if ($appointment->barber_id && ($barber = $appointment->barber?->name)) {
+            $values['servicio'] = trim(($values['servicio'] ?? $appointment->service_name) . ' con ' . $barber);
+        }
         $variants = self::TEXTS[$kind];
         if ($appointment->promo_applied) {
             $variants = self::PROMO_TEXTS[$kind];

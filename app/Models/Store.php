@@ -504,6 +504,31 @@ class Store extends Model
         return $this->hasMany(BarberService::class)->orderBy('sort_order')->orderBy('id');
     }
 
+    public function barbers()
+    {
+        return $this->hasMany(Barber::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /**
+     * The team that takes bookings. Empty = the shop works as one agenda with its chairs (one barber,
+     * or a team that doesn't need to be picked); one or more = each barber has their own agenda.
+     *
+     * @return \Illuminate\Support\Collection<int, Barber>
+     */
+    public function bookingTeam(): \Illuminate\Support\Collection
+    {
+        if (!\App\Services\Barbershop\BarbershopSchema::barbersReady()) {
+            return collect();
+        }
+
+        return $this->loadMissing('activeBarbers')->activeBarbers;
+    }
+
+    public function activeBarbers()
+    {
+        return $this->hasMany(Barber::class)->where('is_active', true)->orderBy('sort_order')->orderBy('id');
+    }
+
     public function barberHours()
     {
         return $this->hasMany(BarberHour::class)->orderBy('weekday')->orderBy('opens_at');

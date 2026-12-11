@@ -136,6 +136,9 @@ class DashboardNav
         // The agenda is the barbershop's home (dashboard.index redirects there).
         $items = [self::item('dashboard.barberia.agenda.index', 'clock', 'Agenda', 'Mi barbería', ['match' => ['dashboard.barberia.agenda.*', 'dashboard.barberia.citas.*']])];
         $items[] = self::item('dashboard.barberia.servicios.index', 'tag', 'Servicios');
+        if (\App\Services\Barbershop\BarbershopSchema::barbersReady()) {
+            $items[] = self::item('dashboard.barberia.barberos.index', 'scissors', 'Barberos', null, ['match' => ['dashboard.barberia.barberos.*']]);
+        }
         $items[] = self::item('dashboard.barberia.horario.edit', 'settings', 'Horario y reservas', null, ['match' => ['dashboard.barberia.horario.*']]);
         $items[] = self::item('dashboard.clientes.index', 'users', 'Clientes');
         $items[] = self::item('dashboard.barberia.club.index', 'sparkles', 'Club', null, ['match' => ['dashboard.barberia.club.*']]);
