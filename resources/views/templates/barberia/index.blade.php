@@ -239,6 +239,17 @@
             /* En celular ya están el botón del header y la barra fija inferior: sin botones duplicados en la portada. */
             .hero-ctas { display: none; }
         }
+        /* Celular: portada mínima (nombre, frase y si está abierto) para que los servicios se vean de inmediato.
+           El logo ya está en el header; la descripción y los demás chips sobran aquí. */
+        @media (max-width: 640px) {
+            .hero { padding: 22px 0 78px; }
+            .hero-art, .hero .intro, .chip:not(:first-child) { display: none; }
+            .hero .kicker { font-size: 11px; }
+            .hero h1 { font-size: clamp(50px, 15vw, 68px); }
+            .hero h1 .slab { margin-top: 2px; }
+            .hero .tagline { font-size: 16px; margin: 10px 0 0; }
+            .chips { margin-top: 14px; }
+        }
 
         /* Promo banner (bajo la portada) */
         .promo-wrap { position: relative; z-index: 2; margin-top: -64px; }
@@ -636,17 +647,6 @@
     </div>
 </section>
 
-{{-- ═══ Cómo funciona ═══ --}}
-<section class="section" style="padding-top:0">
-    <div class="wrap">
-        <div class="steps">
-            <div class="step reveal"><h4>Elige servicio y hora</h4><p>Ves en tiempo real los turnos libres y escoges el que te acomoda.</p></div>
-            <div class="step reveal"><h4>Asegura tu turno</h4><p>Un pequeño anticipo reserva tu silla. El resto lo pagas al terminar.</p></div>
-            <div class="step reveal"><h4>Llega y luce majestuoso</h4><p>Te confirmamos por WhatsApp y te recordamos cuándo te toca volver.</p></div>
-        </div>
-    </div>
-</section>
-
 {{-- ═══ Club de fidelidad (exclusivo) ═══ --}}
 @if($club['enabled'])
 <section id="club" class="section" style="padding-top:0">
@@ -809,6 +809,17 @@
                     <div class="empty" style="height:100%;display:grid;place-items:center;border:0">La dirección se mostrará aquí en cuanto la registres en tu panel.</div>
                 @endif
             </div>
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Cómo funciona (al final: es informativo) ═══ --}}
+<section class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="steps">
+            <div class="step reveal"><h4>Elige servicio y hora</h4><p>Ves en tiempo real los turnos libres y escoges el que te acomoda.</p></div>
+            <div class="step reveal"><h4>Asegura tu turno</h4><p>Un pequeño anticipo reserva tu silla. El resto lo pagas al terminar.</p></div>
+            <div class="step reveal"><h4>Llega y luce majestuoso</h4><p>Te confirmamos por WhatsApp y te recordamos cuándo te toca volver.</p></div>
         </div>
     </div>
 </section>
