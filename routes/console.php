@@ -60,6 +60,62 @@ Artisan::command('whatsapp:broadcasts', function (\App\Services\Whatsapp\Whatsap
     }
 })->purpose('Start the WhatsApp broadcasts whose scheduled time arrived (ERP Fase 3c)');
 
+Artisan::command('barbershop:release-holds', function (\App\Services\Barbershop\DepositPayments $deposits) {
+    if (!\App\Services\Barbershop\BarbershopSchema::ready()) {
+        return;
+    }
+    $released = $deposits->releaseExpired();
+    if ($released) {
+        $this->info("Turnos liberados por anticipo no pagado: {$released}");
+    }
+})->purpose('Cancela las reservas de barbería cuyo anticipo no se pagó a tiempo');
+
+Artisan::command('barbershop:notify', function (\App\Services\Barbershop\AppointmentNotifier $notifier) {
+    if (!\App\Services\Barbershop\BarbershopSchema::ready()) {
+        return;
+    }
+    $notifier->checkLinks();
+    $soon = $notifier->sendSoonReminders();
+    $reminders = $notifier->sendReminders();
+    $comeBack = $notifier->sendComeBack();
+    if ($soon || $reminders || $comeBack) {
+        $this->info("Recordatorios 30 min antes: {$soon} · Recordatorios el día antes: {$reminders} · Te toca volver: {$comeBack}");
+    }
+})->purpose('Avisos por WhatsApp de barberías: recordatorio (30 min antes con el WhatsApp del barbero, o el día antes con Meta) y "te toca volver"');
+
+Artisan::command('evolution:check', function () {
+    $url = rtrim((string) config('services.evolution.url'), '/');
+    if (!$url || !config('services.evolution.key')) {
+        $this->error('Falta EVOLUTION_URL o EVOLUTION_API_KEY en el .env (luego: php artisan config:clear).');
+
+        return 1;
+    }
+    try {
+        $home = \Illuminate\Support\Facades\Http::timeout(10)->acceptJson()->get($url . '/');
+    } catch (\Throwable $e) {
+        $this->error("No se pudo llegar a {$url}: " . $e->getMessage());
+
+        return 1;
+    }
+    $version = $home->json('version');
+    $this->line("Servidor: {$url} → HTTP {$home->status()}" . ($version ? " · Evolution API {$version}" : ''));
+    if ($version && $version !== '2.3.8') {
+        $this->warn('Tribio está probado con la v2.3.8. Fija esa versión en el compose.');
+    }
+    $auth = \Illuminate\Support\Facades\Http::timeout(10)->acceptJson()->withHeaders(['apikey' => (string) config('services.evolution.key')])
+        ->get($url . '/instance/fetchInstances');
+    if (!$auth->successful()) {
+        $this->error("La clave no es válida (HTTP {$auth->status()}): revisa que EVOLUTION_API_KEY sea igual a AUTHENTICATION_API_KEY del servidor.");
+
+        return 1;
+    }
+    $this->info('Conexión correcta: las barberías ya pueden vincular su WhatsApp desde Barbería → Horario y reservas.');
+
+    return 0;
+})->purpose('Comprueba la conexión con el servidor de Evolution API (avisos de barberías)');
+
+Schedule::command('barbershop:release-holds')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('barbershop:notify')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('attachments:prune')->dailyAt('04:00')->withoutOverlapping();
 Schedule::command('crm:refresh-stages')->dailyAt('03:30')->withoutOverlapping();
 Schedule::command('marketing:prune-events')->dailyAt('04:15')->withoutOverlapping();

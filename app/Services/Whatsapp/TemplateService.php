@@ -32,6 +32,9 @@ class TemplateService
         'producto'        => 'Batido de fresa',
         'pedido'          => '#NV-1024',
         'saldo'           => 'S/ 70.00',
+        'servicio'        => 'Corte + Barba',
+        'fecha'           => 'sábado 12 de diciembre',
+        'hora'            => '4:30 pm',
     ];
 
     private const REJECTION_REASONS = [

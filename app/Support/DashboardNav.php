@@ -19,6 +19,7 @@ class DashboardNav
     {
         $pos = app(PosSchema::class);
         $items = match (true) {
+            $store && $store->isBarbershop() => self::barbershop($store, $pos),
             !$store || !Store::modesReady() => self::full($store, $pos),
             $store->isSimple()              => self::simple($pos),
             $store->isPosOnly()             => self::posSystem($pos),
@@ -122,6 +123,32 @@ class DashboardNav
             self::item('dashboard.whatsapp.index', 'chat', 'WhatsApp'),
             self::item('dashboard.ganancias.index', 'trend', 'Ganancias y pérdidas'),
         ]);
+
+        return $items;
+    }
+
+    /** Barbershop: the day's agenda first, then services and schedule, then the shop and its page. */
+    private static function barbershop(Store $store, PosSchema $pos): array
+    {
+        // The agenda is the barbershop's home (dashboard.index redirects there).
+        $items = [self::item('dashboard.barberia.agenda.index', 'clock', 'Agenda', 'Mi barbería', ['match' => ['dashboard.barberia.agenda.*', 'dashboard.barberia.citas.*']])];
+        $items[] = self::item('dashboard.barberia.servicios.index', 'tag', 'Servicios');
+        $items[] = self::item('dashboard.barberia.horario.edit', 'settings', 'Horario y reservas', null, ['match' => ['dashboard.barberia.horario.*']]);
+        $items[] = self::item('dashboard.clientes.index', 'users', 'Clientes');
+        $items[] = self::item('dashboard.barberia.club.index', 'sparkles', 'Club', null, ['match' => ['dashboard.barberia.club.*']]);
+        $items[] = self::item('dashboard.barberia.promociones.index', 'megaphone', 'Promociones', null, ['match' => ['dashboard.barberia.promociones.*']]);
+        if ($pos->ready() && $store->hasPos()) {
+            $items[] = self::item('dashboard.pos.index', 'pos', 'Caja', 'Ventas', ['match' => ['dashboard.pos.*'], 'except' => ['dashboard.pos.documents.*']]);
+            $items[] = self::item('dashboard.ventas.index', 'receipt', 'Ventas');
+        }
+        $items[] = self::item('dashboard.productos.index', 'box', 'Productos', 'Tienda');
+        $items[] = self::item('dashboard.inventario.index', 'inventory', 'Inventario');
+        $items[] = self::item('dashboard.pedidos.index', 'cart', 'Pedidos');
+        $items[] = self::item('dashboard.resenas.index', 'star', 'Reseñas', 'Mi página');
+        $items[] = self::item('dashboard.galeria.index', 'image', 'Fotos y videos');
+        $items[] = self::item('dashboard.gateway.edit', 'wallet', 'Cobros en línea');
+        $items[] = self::item('dashboard.store.edit', 'store', 'Datos del negocio');
+        $items[] = self::item('dashboard.whatsapp.index', 'chat', 'WhatsApp');
 
         return $items;
     }

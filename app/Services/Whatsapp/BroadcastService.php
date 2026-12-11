@@ -47,7 +47,7 @@ class BroadcastService
     /** @return array<string, string> where a variable's text comes from */
     public function sources(): array
     {
-        return collect(MessageTemplates::PLACEHOLDERS)->except('producto')->all() + ['fixed' => 'Texto fijo (igual para todos)'];
+        return collect(MessageTemplates::PLACEHOLDERS)->except(['producto', 'servicio', 'fecha', 'hora'])->all() + ['fixed' => 'Texto fijo (igual para todos)'];
     }
 
     /**

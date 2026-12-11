@@ -39,7 +39,7 @@ class PendingCheckout extends Model
      */
     public function isSettled(): bool
     {
-        if ($this->isBalancePayment()) {
+        if ($this->isBalancePayment() || $this->isAppointmentDeposit()) {
             return !empty($this->gateway_meta['settled']);
         }
 
@@ -66,6 +66,15 @@ class PendingCheckout extends Model
     public function isBalancePayment(): bool
     {
         return !empty($this->payload['balance_for_order_id']);
+    }
+
+    /**
+     * A draft that pays the deposit of a barbershop appointment (see
+     * App\Services\Barbershop\DepositPayments): it confirms the appointment, never an order.
+     */
+    public function isAppointmentDeposit(): bool
+    {
+        return !empty($this->payload['deposit_for_appointment_id']);
     }
 
     /**
@@ -154,6 +163,9 @@ class PendingCheckout extends Model
     {
         if ($this->isBalancePayment()) {
             throw new \LogicException("El pago de saldo {$this->reference} se acredita con settleBalance(), no crea un pedido.");
+        }
+        if ($this->isAppointmentDeposit()) {
+            throw new \LogicException("El anticipo {$this->reference} confirma una cita, no crea un pedido.");
         }
         $settlement = null;
         $created = false;

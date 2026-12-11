@@ -1,0 +1,1311 @@
+{{--
+    PÁGINA DE BARBERÍA — nació como el diseño exclusivo de Majestic Barber (clientes_custom/majestic-barber)
+    y es también el diseño por defecto de toda barbería sin diseño propio. Cada diseño exclusivo lo incluye
+    con su $brand (logo, nombre del club, colores) o reemplaza la vista entera.
+
+    En vivo (servicios cargados en Barbería → Servicios) todo sale del panel: servicios, horario,
+    promoción vigente, Club, reseñas y galería (fotos y videos). Sin servicios cargados se muestra
+    el contenido de ejemplo del bloque $mb y la reserva se avisa por WhatsApp.
+--}}
+@php
+    $brand = array_merge([
+        'club'   => 'Club ' . \Illuminate\Support\Str::of($store->name)->replaceMatches('/\b(barber[ií]a|barbershop|barber|shop)\b/i', '')->squish()->words(2, '')->title(),
+        'logo'   => null,
+        // Nombre en dos líneas: la primera grande y metálica, la segunda en serif.
+        'name'   => str_contains(trim($store->name), ' ')
+            ? [\Illuminate\Support\Str::beforeLast(trim($store->name), ' '), \Illuminate\Support\Str::afterLast(trim($store->name), ' ')]
+            : [trim($store->name), 'Barbería'],
+        'accent' => $store->accent_color && preg_match('/^#[0-9a-f]{6}$/i', $store->accent_color) ? $store->accent_color : '#2b6fa8',
+    ], $brand ?? []);
+    $mb = [
+        'tagline'  => 'Tu estilo, a la altura de un rey',
+        'intro'    => 'Cortes, degradados y barba con técnica de precisión. Reserva tu turno en un minuto y llega directo a tu silla.',
+        'services' => [
+            ['id' => 'clasico',     'name' => 'Corte clásico',       'desc' => 'Tijera y máquina, lavado y peinado con producto.',        'min' => 40, 'price' => 30, 'deposit' => 10, 'icon' => 'scissors'],
+            ['id' => 'degradado',   'name' => 'Degradado / Fade',    'desc' => 'Low, mid o high fade con acabado a navaja.',              'min' => 45, 'price' => 35, 'deposit' => 10, 'icon' => 'clipper'],
+            ['id' => 'corte_barba', 'name' => 'Corte + Barba',       'desc' => 'El combo completo: corte, perfilado y toalla caliente.',  'min' => 60, 'price' => 45, 'deposit' => 15, 'icon' => 'crown', 'popular' => true],
+            ['id' => 'barba',       'name' => 'Perfilado de barba',  'desc' => 'Diseño, rebaje y aceite hidratante.',                     'min' => 30, 'price' => 25, 'deposit' => 10, 'icon' => 'beard'],
+            ['id' => 'navaja',      'name' => 'Afeitado a navaja',   'desc' => 'Ritual con toalla caliente, espuma y bálsamo.',           'min' => 30, 'price' => 25, 'deposit' => 10, 'icon' => 'razor'],
+            ['id' => 'nino',        'name' => 'Corte niño',          'desc' => 'Hasta 12 años, con paciencia y buen estilo.',             'min' => 30, 'price' => 20, 'deposit' => 5,  'icon' => 'scissors'],
+        ],
+        // Banner bajo la portada: solo se muestra si 'active' es true y no ha vencido.
+        'promo' => [
+            'active'  => true,
+            'kicker'  => 'Promo de lanzamiento',
+            'title'   => 'Corte + Barba',
+            'text'    => 'Válido de lunes a jueves. Reserva en línea y asegura tu turno.',
+            'old'     => 45,
+            'price'   => 35,
+            'service' => 'corte_barba',
+            'until'   => '2027-01-31 23:59:59',
+        ],
+        // 0 = domingo … 6 = sábado. null = cerrado.
+        'hours' => [
+            1 => ['10:00', '21:00'], 2 => ['10:00', '21:00'], 3 => ['10:00', '21:00'],
+            4 => ['10:00', '21:00'], 5 => ['10:00', '22:00'], 6 => ['09:00', '22:00'],
+            0 => ['10:00', '16:00'],
+        ],
+        'club_stamps' => 10,
+    ];
+
+    // En vivo: servicios y horario reales del panel (Barbería → Servicios / Horario). Sin servicios cargados se
+    // muestra el contenido de ejemplo de $mb y la reserva se avisa por WhatsApp.
+    $liveServices = $store->exists && $store->isBarbershop() ? $store->barberServices()->active()->get() : collect();
+    $live         = $liveServices->isNotEmpty();
+    $bookServices = $live ? $liveServices->map->toPublicArray()->values()->all() : $mb['services'];
+    // Sin un medio de cobro configurado la reserva se confirma sin anticipo: no se anuncia uno.
+    if ($live && !app(\App\Services\Barbershop\DepositPayments::class)->canCollect($store)) {
+        $bookServices = array_map(fn ($s) => ['deposit' => 0] + $s, $bookServices);
+    }
+    if ($live) {
+        $displayHours = [];
+        foreach ($store->barberHours()->whereNull('staff_user_id')->get() as $h) {
+            $displayHours[$h->weekday][] = [$h->opens(), $h->closes()];
+        }
+    } else {
+        $displayHours = array_map(fn ($h) => $h ? [$h] : null, $mb['hours']);
+    }
+    $todayKey    = \App\Services\Barbershop\Availability::now()->format('Y-m-d');
+    $bookingBase = rtrim($store->exists ? $store->url : url('/tienda/' . $store->slug), '/') . '/reservas';
+    $bookingUrls = [
+        'days'     => $bookingBase . '/dias',
+        'slots'    => $bookingBase . '/horarios',
+        'store'    => $bookingBase,
+        'google'   => route('auth.google.redirect', ['store' => $store->slug]),
+        'complete' => route('tribio-pass.complete'),
+        'logout'   => route('customer.logout'),
+    ];
+
+    $storeBase   = rtrim($store->exists ? $store->url : url('/tienda/' . $store->slug), '/');
+    $bookingUrls['club'] = $storeBase . '/club';
+
+    // Promoción: en vivo, la vigente del panel (Barbería → Promociones); en modo muestra, la de ejemplo.
+    $promo = null;
+    if ($live) {
+        $p = $store->barberPromotions()->running()->whereHas('service', fn ($q) => $q->where('is_active', true))
+            ->with('service')->orderBy('ends_at')->first();
+        if ($p) {
+            $promo = [
+                'id' => $p->id, 'kicker' => $p->kicker ?: 'Promoción', 'title' => $p->title, 'text' => $p->description,
+                'old' => (float) $p->service->price, 'price' => (float) $p->promo_price, 'service' => $p->barber_service_id,
+                'until' => $p->ends_at->toIso8601String(), 'members_only' => $p->members_only, 'image' => $p->image_url,
+                'deposit' => app(\App\Services\Barbershop\DepositPayments::class)->canCollect($store) ? $p->service->depositAmount((float) $p->promo_price) : 0,
+            ];
+        }
+    } elseif ($mb['promo']['active'] && now()->lt(\Illuminate\Support\Carbon::parse($mb['promo']['until']))) {
+        $promo = $mb['promo'] + ['id' => null, 'members_only' => false, 'image' => null];
+    }
+    $promoActive = $promo !== null;
+    $fmtMoney    = fn ($n) => fmod((float) $n, 1) ? number_format((float) $n, 2) : number_format((float) $n, 0);
+    $initial     = mb_strtoupper(mb_substr($store->name, 0, 1));
+    $logo        = $store->logo_path ? $store->logo_url : ($brand['logo'] ?: 'data:image/svg+xml,' . rawurlencode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="' . $brand['accent'] . '"/><text x="32" y="44" font-family="Arial,sans-serif" font-size="34" font-weight="700" fill="#fff" text-anchor="middle">' . e($initial) . '</text></svg>'));
+    $cover       = $store->cover_path ? $store->cover_url : null;
+    $waDigits    = preg_replace('/[^0-9]/', '', $store->whatsapp_phone ?? '');
+    $waBase      = $waDigits ? "https://wa.me/{$waDigits}" : null;
+    $address     = trim(collect([$store->address, $store->city])->filter()->implode(', '));
+    $dayNames    = [1 => 'Lunes', 2 => 'Martes', 3 => 'Miércoles', 4 => 'Jueves', 5 => 'Viernes', 6 => 'Sábado', 0 => 'Domingo'];
+    $today       = \App\Services\Barbershop\Availability::now()->dayOfWeek;
+    $todayHours  = $displayHours[$today] ?? null;
+    // $allProducts llega paginado: se toman sus productos, no el arreglo del paginador.
+    $pageItems   = $allProducts instanceof \Illuminate\Pagination\AbstractPaginator ? $allProducts->getCollection() : collect($allProducts ?? []);
+    $products    = collect($featuredProducts ?? [])->isNotEmpty() ? collect($featuredProducts) : $pageItems;
+    $products    = $products->take(8);
+    $gallery     = collect($galleryItems ?? [])->take(8);
+    $fmtHour     = fn (string $h) => \Illuminate\Support\Carbon::createFromFormat('H:i', $h)->format('g:i a');
+
+    // Tribio Pass del visitante: los términos se aceptan una sola vez al crear/completar la cuenta.
+    $authUser    = auth()->user();
+    $customer    = $authUser && $authUser->canUseCustomerPortal() ? [
+        'name'             => $authUser->name,
+        'phone'            => $authUser->phone,
+        'terms_accepted'   => $authUser->hasAcceptedTerms(),
+        'profile_complete' => $authUser->hasCompleteProfile(),
+    ] : null;
+    $googleReady = filled(config('services.google.client_id'));
+
+    // Club y reseñas: reales en vivo; en modo muestra, la tarjeta de ejemplo y sin reseñas.
+    $club = $live ? app(\App\Services\Barbershop\Club::class)->publicCard($store, $customer ? $authUser : null)
+        : ['enabled' => true, 'target' => $mb['club_stamps'], 'auto' => 0, 'status' => null, 'stamps' => 6, 'rewards' => 0];
+    $reviewsApi    = app(\App\Services\Barbershop\BarberReviews::class);
+    $reviews       = $live ? $reviewsApi->summary($store) : ['count' => 0, 'average' => null, 'latest' => []];
+    $pendingAppt   = $live && $customer ? $reviewsApi->pendingFor($store, $authUser) : null;
+    $pendingReview = $pendingAppt ? [
+        'id' => $pendingAppt->id, 'service' => $pendingAppt->service_name,
+        'date' => $pendingAppt->starts_at->setTimezone(\App\Services\Barbershop\Availability::tz())->locale('es')->isoFormat('dddd D [de] MMMM'),
+    ] : null;
+@endphp
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{ $store->name }} — Barbería · Reserva tu cita en línea</title>
+    <meta name="description" content="{{ $store->description ?: $mb['intro'] }}">
+    <meta name="theme-color" content="#0f1115">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta property="og:title" content="{{ $store->name }} — {{ $mb['tagline'] }}">
+    <meta property="og:description" content="{{ $mb['intro'] }}">
+    <meta property="og:image" content="{{ $logo }}">
+    <link rel="icon" href="{{ $store->favicon_path ? asset('storage/' . $store->favicon_path) : $logo }}">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=Roboto+Slab:wght@400;600&display=swap" rel="stylesheet">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <style>
+        :root {
+            --bg: #0f1115; --bg-2: #14171c; --card: #191d23; --card-2: #1f242b; --line: #2a3039;
+            --text: #e9edf2; --muted: #9aa4b0; --silver: #c9d0d9;
+            --blue: {{ $brand['accent'] }}; --blue-2: color-mix(in srgb, var(--blue) 72%, #fff); --blue-deep: color-mix(in srgb, var(--blue) 45%, #000);
+            --radius: 18px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html { scroll-behavior: smooth; }
+        body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; -webkit-font-smoothing: antialiased; }
+        a { color: inherit; text-decoration: none; }
+        img { max-width: 100%; display: block; }
+        button { font: inherit; cursor: pointer; border: 0; background: none; color: inherit; }
+        [x-cloak] { display: none !important; }
+
+        .wrap { width: min(1180px, 100% - 40px); margin-inline: auto; }
+        .display { font-family: 'Bebas Neue', sans-serif; letter-spacing: .02em; line-height: .92; font-weight: 400; }
+        .slab { font-family: 'Roboto Slab', serif; }
+        .metal { background: linear-gradient(180deg, #8cc3f0 0%, #4a95d6 30%, #2b6fa8 60%, #0c3c60 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .silver { background: linear-gradient(180deg, #f2f5f8 0%, #aeb7c2 55%, #6b7480 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--blue-2); }
+        .kicker svg { width: 16px; height: 16px; }
+        .section { padding: 96px 0; }
+        .section-head { text-align: center; max-width: 640px; margin: 0 auto 48px; }
+        .section-head h2 { font-size: clamp(44px, 6vw, 68px); margin: 10px 0 12px; }
+        .section-head p { color: var(--muted); }
+
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 26px; border-radius: 999px; font-weight: 700; font-size: 15px; transition: transform .15s ease, box-shadow .2s ease, background .2s ease; white-space: nowrap; }
+        .btn svg { width: 18px; height: 18px; }
+        .btn-blue { background: linear-gradient(180deg, var(--blue-2), var(--blue)); color: #fff; box-shadow: 0 10px 30px -10px rgba(74,149,214,.7), inset 0 1px 0 rgba(255,255,255,.25); }
+        .btn-blue:hover { transform: translateY(-2px); box-shadow: 0 16px 36px -10px rgba(74,149,214,.85), inset 0 1px 0 rgba(255,255,255,.25); }
+        .btn-ghost { border: 1px solid var(--line); background: rgba(255,255,255,.03); }
+        .btn-ghost:hover { border-color: var(--blue-2); }
+        .btn.is-off { opacity: .45; cursor: not-allowed; transform: none; }
+        .btn-sm { height: 42px; padding: 0 18px; font-size: 14px; }
+
+        /* Header */
+        .header { position: sticky; top: 0; z-index: 40; backdrop-filter: blur(14px); background: rgba(15,17,21,.78); border-bottom: 1px solid rgba(255,255,255,.05); }
+        .header .wrap { display: flex; align-items: center; justify-content: space-between; height: 72px; gap: 20px; }
+        .brand { display: flex; align-items: center; gap: 12px; }
+        .brand img { width: 46px; height: 46px; border-radius: 12px; object-fit: cover; box-shadow: 0 0 0 1px var(--line); }
+        .brand b { font-family: 'Bebas Neue'; font-size: 26px; letter-spacing: .06em; line-height: 1; display: block; }
+        .brand small { font-family: 'Roboto Slab'; color: var(--muted); font-size: 12px; letter-spacing: .12em; }
+        .nav { display: flex; gap: 28px; font-size: 14px; font-weight: 600; color: var(--muted); }
+        .nav a:hover { color: var(--text); }
+        @media (max-width: 900px) { .nav { display: none; } }
+
+        /* Hero */
+        .hero { position: relative; overflow: hidden; padding: 72px 0 120px; isolation: isolate; }
+        .hero::before { content: ""; position: absolute; inset: 0; z-index: -2;
+            background:
+                radial-gradient(900px 500px at 78% 30%, rgba(43,111,168,.28), transparent 60%),
+                radial-gradient(700px 500px at 10% 90%, rgba(12,60,96,.45), transparent 60%),
+                linear-gradient(180deg, #1a1e25 0%, var(--bg) 100%);
+            -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent); mask-image: linear-gradient(180deg, #000 70%, transparent); }
+        .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .07;
+            background-image: repeating-linear-gradient(115deg, #fff 0 1px, transparent 1px 7px); mask-image: linear-gradient(180deg, #000, transparent 85%); }
+        .hero.has-cover::before { background: linear-gradient(90deg, rgba(15,17,21,.96) 0%, rgba(15,17,21,.75) 50%, rgba(15,17,21,.45) 100%), var(--cover) center/cover no-repeat; }
+        .hero-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 48px; align-items: center; }
+        .hero h1 { font-size: clamp(76px, 12vw, 156px); }
+        .hero h1 .slab { display: block; font-size: .38em; letter-spacing: .1em; margin-top: 6px; font-weight: 400; }
+        .hero .tagline { font-size: clamp(20px, 2.4vw, 26px); font-weight: 700; margin: 26px 0 12px; }
+        .hero .intro { color: var(--muted); max-width: 520px; font-size: 17px; }
+        .hero-ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 34px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+        .chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,.04); border: 1px solid var(--line); font-size: 13px; color: var(--silver); }
+        .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 4px rgba(52,211,153,.15); }
+        .chip .dot.off { background: #f87171; box-shadow: 0 0 0 4px rgba(248,113,113,.15); }
+        .hero-art { position: relative; justify-self: center; width: min(440px, 100%); aspect-ratio: 1; }
+        .hero-art .ring { position: absolute; inset: -6%; border-radius: 50%; border: 1px dashed rgba(74,149,214,.35); animation: spin 60s linear infinite; }
+        .hero-art .ring.r2 { inset: -14%; border-style: solid; border-color: rgba(255,255,255,.05); animation-duration: 90s; animation-direction: reverse; }
+        .hero-art .glow { position: absolute; inset: 10%; border-radius: 50%; background: radial-gradient(circle, rgba(74,149,214,.45), transparent 70%); filter: blur(30px); }
+        .hero-art img { position: relative; width: 100%; height: 100%; object-fit: cover; border-radius: 32px; box-shadow: 0 40px 80px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.06); }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @media (max-width: 900px) {
+            .hero { padding: 40px 0 90px; text-align: center; }
+            .hero-grid { grid-template-columns: 1fr; }
+            .hero-art { order: -1; width: min(200px, 56%); }
+            .hero .intro { margin-inline: auto; }
+            .chips { justify-content: center; }
+            /* En celular ya están el botón del header y la barra fija inferior: sin botones duplicados en la portada. */
+            .hero-ctas { display: none; }
+        }
+
+        /* Promo banner (bajo la portada) */
+        .promo-wrap { position: relative; z-index: 2; margin-top: -64px; }
+        .promo { position: relative; overflow: hidden; border-radius: 26px; padding: 34px 40px; display: grid; grid-template-columns: auto 1fr auto; gap: 32px; align-items: center;
+            background: linear-gradient(120deg, #0c3c60 0%, #1d5a8c 45%, #2b6fa8 100%); box-shadow: 0 30px 60px -25px rgba(43,111,168,.75), inset 0 1px 0 rgba(255,255,255,.18); }
+        .promo::before { content: ""; position: absolute; right: -40px; top: -60%; width: 220px; height: 220%; transform: rotate(18deg); opacity: .16;
+            background: repeating-linear-gradient(180deg, #fff 0 22px, #c0392b 22px 44px, #fff 44px 66px, #0c3c60 66px 88px); }
+        .promo::after { content: ""; position: absolute; inset: 0; background: radial-gradient(500px 200px at 20% 0%, rgba(255,255,255,.18), transparent 70%); pointer-events: none; }
+        .promo > * { position: relative; z-index: 1; }
+        .promo-badge { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; text-align: center; background: #fff; color: var(--blue-deep); box-shadow: 0 10px 30px rgba(0,0,0,.35); transform: rotate(-8deg); }
+        .promo-badge b { font-family: 'Bebas Neue'; font-size: 40px; line-height: .9; display: block; }
+        .promo-badge span { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+        .promo h3 { font-size: clamp(38px, 5vw, 56px); }
+        .promo .kicker { color: #cfe6fb; }
+        .promo p { color: #dbe9f6; margin-top: 6px; }
+        .promo .prices { display: flex; align-items: baseline; gap: 14px; margin-top: 10px; }
+        .promo .prices s { color: #a9c6e0; font-size: 18px; }
+        .promo .prices strong { font-family: 'Bebas Neue'; font-size: 44px; line-height: 1; }
+        .countdown { display: flex; gap: 8px; margin-bottom: 14px; justify-content: center; }
+        .countdown div { min-width: 58px; padding: 8px 6px; border-radius: 12px; background: rgba(0,0,0,.25); text-align: center; border: 1px solid rgba(255,255,255,.15); }
+        .countdown b { font-family: 'Bebas Neue'; font-size: 28px; line-height: 1; display: block; }
+        .countdown span { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #cfe6fb; }
+        .promo .btn-white { background: #fff; color: var(--blue-deep); box-shadow: 0 12px 30px -10px rgba(0,0,0,.5); }
+        .promo .btn-white:hover { transform: translateY(-2px); }
+        @media (max-width: 900px) {
+            .promo { grid-template-columns: 1fr; text-align: center; padding: 30px 22px; gap: 20px; }
+            .promo-badge { margin: 0 auto; width: 96px; height: 96px; }
+            .promo .prices { justify-content: center; }
+        }
+
+        /* Services */
+        .services { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+        @media (max-width: 1000px) { .services { grid-template-columns: repeat(2, 1fr); } }
+        @media (max-width: 640px) { .services { grid-template-columns: 1fr; } }
+        .svc { position: relative; padding: 26px; border-radius: var(--radius); background: linear-gradient(180deg, var(--card-2), var(--card)); border: 1px solid var(--line); display: flex; flex-direction: column; transition: transform .2s ease, border-color .2s ease; }
+        .svc:hover { transform: translateY(-4px); border-color: rgba(74,149,214,.55); }
+        .svc.popular { border-color: rgba(74,149,214,.6); box-shadow: 0 20px 50px -30px rgba(74,149,214,.8); }
+        .svc .tag { position: absolute; top: 18px; right: 18px; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; background: var(--blue); color: #fff; }
+        .svc .ico { width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center; background: rgba(74,149,214,.12); color: var(--blue-2); margin-bottom: 18px; }
+        .svc .ico svg { width: 28px; height: 28px; }
+        .svc h3 { font-size: 19px; font-weight: 800; }
+        .svc p { color: var(--muted); font-size: 14px; margin: 6px 0 18px; flex: 1; }
+        .svc .meta { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+        .svc .price { font-family: 'Bebas Neue'; font-size: 38px; line-height: 1; }
+        .svc .sub { font-size: 12px; color: var(--muted); display: flex; gap: 10px; margin-top: 4px; }
+
+        /* Steps */
+        .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; counter-reset: step; }
+        @media (max-width: 800px) { .steps { grid-template-columns: 1fr; } }
+        .step { padding: 28px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg-2); position: relative; }
+        .step::before { counter-increment: step; content: "0" counter(step); font-family: 'Bebas Neue'; font-size: 64px; line-height: 1; position: absolute; right: 22px; top: 14px; color: rgba(74,149,214,.18); }
+        .step h4 { font-size: 18px; margin-bottom: 6px; }
+        .step p { color: var(--muted); font-size: 14px; }
+
+        /* Club */
+        .club { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; padding: 48px; border-radius: 28px; border: 1px solid var(--line);
+            background: radial-gradient(600px 300px at 100% 0%, rgba(43,111,168,.25), transparent 60%), var(--bg-2); }
+        @media (max-width: 900px) { .club { grid-template-columns: 1fr; padding: 30px 22px; text-align: center; } }
+        .club h2 { font-size: clamp(44px, 6vw, 64px); margin: 10px 0 14px; }
+        .club p { color: var(--muted); }
+        .club ul { list-style: none; margin: 20px 0 28px; display: grid; gap: 10px; }
+        .club li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
+        .club li svg { flex: none; width: 20px; height: 20px; color: var(--blue-2); margin-top: 2px; }
+        @media (max-width: 900px) { .club ul { max-width: 440px; margin-inline: auto; } .club li { justify-content: flex-start; text-align: left; } }
+        .card-club { aspect-ratio: 1.6; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; justify-content: space-between;
+            background: linear-gradient(135deg, #1b2129 0%, #0f1318 60%), #111; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 40px 70px -35px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.08); position: relative; overflow: hidden; }
+        .card-club::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.07) 45%, transparent 60%); }
+        .card-club .top { display: flex; justify-content: space-between; align-items: center; }
+        .card-club .top img { width: 44px; height: 44px; border-radius: 10px; }
+        .stamps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+        .stamp { aspect-ratio: 1; border-radius: 50%; border: 1.5px dashed rgba(201,208,217,.3); display: grid; place-items: center; color: rgba(201,208,217,.25); }
+        .stamp.on { border: 0; background: linear-gradient(180deg, var(--blue-2), var(--blue-deep)); color: #fff; box-shadow: 0 6px 14px -6px rgba(74,149,214,.9); }
+        .stamp.gift { border-color: #e7c46a; color: #e7c46a; }
+        .stamp svg { width: 55%; height: 55%; }
+        @media (max-width: 600px) { .card-club { aspect-ratio: auto; gap: 22px; padding: 22px; } .card-club .top b { font-size: 24px !important; } }
+        .club-state p { color: var(--text); margin-bottom: 8px; }
+        .club-state .err, .review-ask .err { color: #ff8a80; font-size: 13px; margin-top: 8px; }
+        .promo.has-img { background: linear-gradient(120deg, rgba(12,60,96,.96) 0%, rgba(29,90,140,.88) 55%, rgba(43,111,168,.55) 100%), var(--promo-img) center/cover; }
+        .members-tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 5px 12px; border-radius: 999px; background: rgba(231,196,106,.16); color: #f1d58a; font-size: 12px; font-weight: 700; }
+        .members-tag svg { width: 14px; height: 14px; }
+
+        /* Reseñas */
+        .reviews { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+        @media (max-width: 1000px) { .reviews { grid-template-columns: 1fr; } }
+        .review { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column; gap: 12px; }
+        .review p { color: var(--silver); font-size: 15px; }
+        .review .rv-who { display: flex; flex-direction: column; font-size: 13px; margin-top: auto; }
+        .review .rv-who span { color: var(--muted); }
+        .review .reply { font-size: 13px; color: var(--muted); border-left: 2px solid var(--blue); padding-left: 10px; }
+        .stars { display: flex; gap: 3px; }
+        .stars svg { width: 16px; height: 16px; color: #39414c; }
+        .stars svg.on { color: #e7c46a; }
+        .rating-big { font-family: 'Bebas Neue'; font-size: 30px; color: #e7c46a; vertical-align: -3px; }
+        .review-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; padding: 22px 26px; border-radius: 20px; background: var(--card); border: 1px solid rgba(231,196,106,.35); }
+        .review-ask > div:first-child { flex: 1 1 320px; }
+        .review-ask p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+        .stars-input { display: flex; gap: 6px; }
+        .stars-input button { width: 38px; height: 38px; color: #39414c; transition: transform .15s, color .15s; }
+        .stars-input button.on { color: #e7c46a; }
+        .stars-input button:hover { transform: scale(1.12); }
+        .stars-input svg { width: 100%; height: 100%; }
+        .review-form { flex: 1 1 100%; display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+        .review-form textarea { flex: 1 1 260px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; color: var(--text); padding: 10px 12px; font: inherit; resize: vertical; }
+
+        /* Products */
+        .products { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+        @media (max-width: 1000px) { .products { grid-template-columns: repeat(2, 1fr); } }
+        .prod { border-radius: var(--radius); overflow: hidden; background: var(--card); border: 1px solid var(--line); transition: border-color .2s; }
+        .prod:hover { border-color: rgba(74,149,214,.55); }
+        .prod .img { aspect-ratio: 1; background: #fff; }
+        .prod .img img { width: 100%; height: 100%; object-fit: cover; }
+        .prod .body { padding: 14px 16px 18px; }
+        .prod h4 { font-size: 14px; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.9em; }
+        .prod .p { font-weight: 800; color: var(--blue-2); margin-top: 6px; }
+        .prod .p s { color: var(--muted); font-weight: 500; font-size: 13px; margin-left: 6px; }
+
+        /* Gallery */
+        .gallery { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 220px; gap: 12px; }
+        .gallery a:nth-child(1) { grid-row: span 2; grid-column: span 2; }
+        .gallery a { border-radius: 16px; overflow: hidden; background: var(--card); }
+        .gallery img { width: 100%; height: 100%; object-fit: cover; transition: transform .5s ease; }
+        .gallery a:hover img { transform: scale(1.05); }
+        .gallery a.is-video { position: relative; }
+        .gallery video { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .gallery .play { position: absolute; right: 12px; bottom: 12px; width: 34px; height: 34px; border-radius: 50%; background: rgba(0,0,0,.6); display: grid; place-items: center; }
+        .gallery .play svg { width: 16px; height: 16px; color: #fff; }
+        @media (max-width: 800px) { .gallery { grid-template-columns: repeat(2, 1fr); grid-auto-rows: 160px; } }
+
+        /* Visit */
+        .visit { display: grid; grid-template-columns: 1fr 1.2fr; gap: 24px; }
+        @media (max-width: 900px) { .visit { grid-template-columns: 1fr; } }
+        .panel { padding: 30px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg-2); }
+        .hours-row { display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+        .hours-row:last-child { border-bottom: 0; }
+        .hours-row.today { color: var(--blue-2); font-weight: 700; }
+        .map { border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); min-height: 340px; background: var(--card); }
+        .map iframe { width: 100%; height: 100%; min-height: 340px; border: 0; filter: grayscale(.6) invert(.9) hue-rotate(180deg) contrast(.9); }
+
+        /* Footer */
+        footer { border-top: 1px solid var(--line); padding: 40px 0 110px; color: var(--muted); font-size: 14px; }
+        footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; align-items: center; }
+        footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
+        footer nav a:hover { color: var(--text); }
+        @media (min-width: 901px) { footer { padding-bottom: 40px; } }
+
+        /* Floating / mobile bar */
+        .mobile-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(15,17,21,.92); backdrop-filter: blur(12px); border-top: 1px solid var(--line); display: flex; gap: 10px; }
+        .mobile-bar .btn { flex: 1; height: 50px; }
+        .mobile-bar .wa { flex: none; width: 50px; padding: 0; border-radius: 50%; background: #25d366; color: #fff; }
+        @media (min-width: 901px) { .mobile-bar { display: none; } }
+        .wa-float { position: fixed; right: 24px; bottom: 24px; z-index: 45; width: 60px; height: 60px; border-radius: 50%; background: #25d366; color: #fff; display: grid; place-items: center; box-shadow: 0 14px 30px -8px rgba(37,211,102,.6); }
+        .wa-float svg { width: 30px; height: 30px; }
+        @media (max-width: 900px) { .wa-float { display: none; } }
+
+        /* Booking sheet */
+        .overlay { position: fixed; inset: 0; z-index: 60; background: rgba(5,7,10,.7); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .sheet { width: min(560px, 100%); max-height: 92vh; display: flex; flex-direction: column; border-radius: 24px; background: var(--bg-2); border: 1px solid var(--line); box-shadow: 0 40px 100px -20px rgba(0,0,0,.9); overflow: hidden; }
+        @media (max-width: 640px) { .overlay { padding: 0; align-items: flex-end; } .sheet { border-radius: 24px 24px 0 0; max-height: 94vh; } }
+        .sheet-head { padding: 20px 22px 16px; border-bottom: 1px solid var(--line); }
+        .sheet-head .row { display: flex; justify-content: space-between; align-items: center; }
+        .sheet-head h3 { font-size: 30px; }
+        .close { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.05); }
+        .progress { display: flex; gap: 6px; margin-top: 14px; }
+        .progress i { flex: 1; height: 4px; border-radius: 4px; background: var(--line); transition: background .3s; }
+        .progress i.on { background: var(--blue-2); }
+        .sheet-body { padding: 20px 22px; overflow-y: auto; flex: 1; }
+        .sheet-foot { padding: 16px 22px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: flex; gap: 10px; }
+        .sheet-foot .btn { flex: 1; }
+        .label { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 4px 0 12px; }
+        .opt { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); margin-bottom: 10px; transition: border-color .15s, background .15s; }
+        .opt:hover { border-color: rgba(74,149,214,.5); }
+        .opt.sel { border-color: var(--blue-2); background: rgba(74,149,214,.1); }
+        .opt b { display: block; font-size: 15px; }
+        .opt small { color: var(--muted); font-size: 13px; }
+        .opt .pr { font-family: 'Bebas Neue'; font-size: 26px; }
+        .days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 18px; scrollbar-width: none; }
+        .day { flex: none; width: 64px; padding: 10px 0; border-radius: 14px; text-align: center; border: 1px solid var(--line); background: var(--card); }
+        .day span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+        .day b { font-family: 'Bebas Neue'; font-size: 28px; line-height: 1.1; }
+        .day.sel { border-color: var(--blue-2); background: rgba(74,149,214,.14); }
+        .day:disabled { opacity: .35; cursor: not-allowed; }
+        .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+        @media (max-width: 420px) { .slots { grid-template-columns: repeat(3, 1fr); } }
+        .slot { padding: 11px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-weight: 600; font-size: 14px; }
+        .slot.sel { border-color: var(--blue-2); background: var(--blue); color: #fff; }
+        .field { margin-bottom: 14px; }
+        .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--silver); }
+        .field input { width: 100%; height: 50px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 14px; font: inherit; outline: none; }
+        .field input:focus { border-color: var(--blue-2); box-shadow: 0 0 0 4px rgba(74,149,214,.15); }
+        .phone { display: flex; }
+        .phone span { display: grid; place-items: center; padding: 0 14px; border: 1px solid var(--line); border-right: 0; border-radius: 12px 0 0 12px; background: var(--card-2); color: var(--muted); font-weight: 600; }
+        .phone input { border-radius: 0 12px 12px 0; }
+        .err { color: #f87171; font-size: 12px; margin-top: 6px; }
+        .check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--silver); margin-bottom: 12px; cursor: pointer; }
+        .check input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--blue-2); flex: none; }
+        .check a { color: var(--blue-2); text-decoration: underline; }
+        .summary { border-radius: 14px; background: var(--card); border: 1px solid var(--line); padding: 16px; margin: 6px 0 16px; font-size: 14px; }
+        .summary div { display: flex; justify-content: space-between; padding: 5px 0; }
+        .summary div span:first-child { color: var(--muted); }
+        .summary .total { border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 10px; font-weight: 800; color: var(--blue-2); }
+        .privacy-note { display: flex; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+        .privacy-note svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+        .pay { display: grid; gap: 10px; margin-bottom: 8px; }
+        .pay-timer { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--silver); margin: -4px 0 12px; }
+        .pay-timer b { font-variant-numeric: tabular-nums; color: #fbbf24; }
+        .pay-opt { border-radius: 14px; border: 1px solid var(--line); background: var(--card); overflow: hidden; }
+        .pay-opt > button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: none; border: 0; color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+        .pay-opt > button small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; }
+        .pay-opt > button .rad { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+        .pay-opt.on { border-color: var(--blue-2); }
+        .pay-opt.on > button .rad { border: 6px solid var(--blue-2); }
+        .pay-body { padding: 0 16px 16px; font-size: 14px; color: var(--silver); }
+        .pay-body .num { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--bg-2); border: 1px dashed var(--line); margin: 4px 0 12px; }
+        .pay-body .num b { font-size: 18px; letter-spacing: .04em; color: var(--text); }
+        .pay-body .num button { border: 0; background: rgba(74,149,214,.15); color: var(--blue-2); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .pay-body img { display: block; width: 180px; height: 180px; object-fit: contain; margin: 0 auto 12px; border-radius: 12px; background: #fff; padding: 8px; }
+        .pay-body .field { margin: 0 0 4px; }
+        .note-ok { border-radius: 14px; padding: 14px 16px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.3); font-size: 14px; color: var(--silver); margin-bottom: 12px; }
+        .note-warn { border-radius: 14px; padding: 14px 16px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.35); font-size: 14px; color: var(--silver); margin-bottom: 12px; }
+        .pass { border-radius: 14px; padding: 16px; margin-bottom: 16px; background: rgba(74,149,214,.08); border: 1px solid rgba(74,149,214,.3); }
+        .pass b { display: block; font-size: 15px; }
+        .pass p { color: var(--muted); font-size: 13px; margin: 4px 0 14px; }
+        .pass p:last-child { margin-bottom: 0; }
+        .btn-google { width: 100%; background: #fff; color: #1f2937; border: 1px solid #e5e7eb; }
+        .btn-google:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -12px rgba(0,0,0,.6); }
+        .btn-google svg { width: 20px; height: 20px; }
+        .who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 14px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.3); font-size: 14px; }
+        .who svg { width: 18px; height: 18px; color: #34d399; flex: none; }
+        .who > span { flex: 1; min-width: 0; }
+        .who > span span { white-space: nowrap; }
+        .who button { margin-left: auto; color: var(--muted); font-size: 12px; text-decoration: underline; }
+        .done { text-align: center; margin-bottom: 16px; color: var(--silver); font-size: 15px; }
+        .done-ico { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; background: rgba(52,211,153,.12); color: #34d399; }
+        .done-ico svg { width: 32px; height: 32px; }
+        .empty { text-align: center; color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 14px; font-size: 14px; }
+
+        .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
+        .reveal.in { opacity: 1; transform: none; }
+        @media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; } .hero-art .ring { animation: none; } html { scroll-behavior: auto; } }
+    </style>
+</head>
+<body x-data="barberPage()" x-init="init()" @keydown.escape.window="open = false">
+
+{{-- Íconos reutilizables --}}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-crown" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7.5l4.5 4 4.5-7 4.5 7 4.5-4-2 11H5l-2-11zM5 20h14v1.5H5z"/></symbol>
+    <symbol id="i-scissors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></symbol>
+    <symbol id="i-clipper" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="7" width="10" height="15" rx="3"/><path d="M6 3h12v4H6zM9 3V1.5M12 3V1.5M15 3V1.5M10 12h4"/></symbol>
+    <symbol id="i-beard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6c0 9 3.5 15 8 15s8-6 8-15"/><path d="M8 11c1.2-1 2.6-1.5 4-1.5s2.8.5 4 1.5M10 15h4"/></symbol>
+    <symbol id="i-razor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14l9-9 4 4-9 9H3z"/><path d="M14 11l6 6a2 2 0 01-3 3l-6-6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-12a7 7 0 0114 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 13h18M12 9v12M12 9S10.5 4 8 4.5 7 9 12 9zm0 0s1.5-5 4-4.5S17 9 12 9z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+    <symbol id="i-wa" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 01-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 00-.7.3 3 3 0 00-.9 2.2 5.2 5.2 0 001.1 2.7 11.8 11.8 0 004.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></symbol>
+</svg>
+
+{{-- ═══ Header ═══ --}}
+<header class="header">
+    <div class="wrap">
+        <a href="#inicio" class="brand" aria-label="{{ $store->name }}">
+            <img src="{{ $logo }}" alt="Logo {{ $store->name }}">
+            <span><b class="metal">{{ mb_strtoupper($brand['name'][0]) }}</b><small>{{ mb_strtoupper($brand['name'][1]) }}</small></span>
+        </a>
+        <nav class="nav" aria-label="Secciones">
+            <a href="#servicios">Servicios</a>
+            @if($club['enabled'])<a href="#club">{{ $brand['club'] }}</a>@endif
+            @if($reviews['count'] > 0)<a href="#resenas">Reseñas</a>@endif
+            @if($products->isNotEmpty())<a href="#productos">Productos</a>@endif
+            @if($gallery->isNotEmpty())<a href="#galeria">Galería</a>@endif
+            <a href="#visitanos">Visítanos</a>
+        </nav>
+        <button class="btn btn-blue btn-sm" @click="book()">
+            <svg><use href="#i-cal"/></svg> Reservar
+        </button>
+    </div>
+</header>
+
+{{-- ═══ Portada ═══ --}}
+<section id="inicio" class="hero {{ $cover ? 'has-cover' : '' }}" @if($cover) style="--cover:url('{{ $cover }}')" @endif>
+    <div class="wrap hero-grid">
+        <div>
+            <span class="kicker"><svg><use href="#i-crown"/></svg> Barbería{{ $store->city ? ' · ' . $store->city : '' }}</span>
+            <h1 class="display">
+                <span class="metal">{{ mb_strtoupper($brand['name'][0]) }}</span>
+                <span class="slab silver">{{ $brand['name'][1] }}</span>
+            </h1>
+            <p class="tagline">{{ $mb['tagline'] }}</p>
+            <p class="intro">{{ $store->description ?: $mb['intro'] }}</p>
+            <div class="hero-ctas">
+                <button class="btn btn-blue" @click="book()"><svg><use href="#i-cal"/></svg> Reservar mi cita</button>
+                <a href="#servicios" class="btn btn-ghost">Ver servicios y precios</a>
+            </div>
+            <div class="chips">
+                @if($todayHours)
+                    <span class="chip"><i class="dot"></i> Hoy abierto · {{ $fmtHour($todayHours[0][0]) }} – {{ $fmtHour(end($todayHours)[1]) }}</span>
+                @else
+                    <span class="chip"><i class="dot off"></i> Hoy cerrado</span>
+                @endif
+                <span class="chip"><svg width="16" height="16"><use href="#i-clock"/></svg> Reserva en 1 minuto</span>
+                <span class="chip"><svg width="16" height="16"><use href="#i-shield"/></svg> Asegura tu turno con un pequeño anticipo</span>
+            </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+            <span class="ring r2"></span><span class="ring"></span><span class="glow"></span>
+            <img src="{{ $logo }}" alt="">
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Banner de promoción (justo debajo de la portada) ═══ --}}
+@if($promoActive)
+<div class="wrap promo-wrap reveal">
+    <div class="promo {{ $promo['image'] ? 'has-img' : '' }}" @if($promo['image']) style="--promo-img:url('{{ $promo['image'] }}')" @endif>
+        <div class="promo-badge">
+            <div><b>-{{ $promo['old'] > 0 ? round((1 - $promo['price'] / $promo['old']) * 100) : 0 }}%</b><span>Promo</span></div>
+        </div>
+        <div>
+            <span class="kicker"><svg><use href="#i-crown"/></svg> {{ $promo['kicker'] }}</span>
+            <h3 class="display">{{ $promo['title'] }}</h3>
+            @if($promo['text'])<p>{{ $promo['text'] }}</p>@endif
+            <div class="prices"><s>S/ {{ $fmtMoney($promo['old']) }}</s><strong>S/ {{ $fmtMoney($promo['price']) }}</strong></div>
+            @if($promo['members_only'])<span class="members-tag"><svg><use href="#i-crown"/></svg> Solo miembros del Club</span>@endif
+        </div>
+        <div>
+            <div class="countdown" x-show="left.d !== null" x-cloak>
+                <div><b x-text="left.d"></b><span>Días</span></div>
+                <div><b x-text="left.h"></b><span>Horas</span></div>
+                <div><b x-text="left.m"></b><span>Min</span></div>
+            </div>
+            <button class="btn btn-white" @click="book(@js($promo['service']), true)">Reservar con esta promo</button>
+        </div>
+    </div>
+</div>
+@endif
+
+{{-- ═══ Reseña pendiente del cliente (solo él la ve, tras una cita atendida) ═══ --}}
+@if($pendingReview)
+<div class="wrap" style="margin-top:28px" x-show="!reviewDone" x-cloak x-transition>
+    <div class="review-ask">
+        <div>
+            <b>¿Qué tal tu {{ $pendingReview['service'] }} del {{ $pendingReview['date'] }}?</b>
+            <p>Tu opinión ayuda a otros clientes y a tu barbero. Se publica con tu nombre y la inicial de tu apellido.</p>
+        </div>
+        <div class="stars-input" role="radiogroup" aria-label="Calificación">
+            <template x-for="n in 5" :key="n">
+                <button type="button" :class="n <= stars && 'on'" @click="stars = n" :aria-label="n + ' estrellas'" :aria-checked="n === stars" role="radio"><svg><use href="#i-star"/></svg></button>
+            </template>
+        </div>
+        <div class="review-form" x-show="stars" x-cloak>
+            <textarea x-model="comment" maxlength="1000" rows="2" placeholder="Cuéntanos cómo te fue (opcional)"></textarea>
+            <button class="btn btn-blue btn-sm" @click="sendReview(@js($pendingReview['id']))" :disabled="saving" x-text="saving ? 'Enviando…' : 'Publicar reseña'"></button>
+        </div>
+        <p class="err" x-show="reviewError" x-text="reviewError"></p>
+    </div>
+</div>
+<div class="wrap" style="margin-top:28px" x-show="reviewDone" x-cloak><div class="review-ask"><b>¡Gracias por tu reseña! 👑</b></div></div>
+@endif
+
+{{-- ═══ Servicios ═══ --}}
+<section id="servicios" class="section">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-scissors"/></svg> Servicios</span>
+            <h2 class="display">Elige tu <span class="metal">servicio</span></h2>
+            <p>Precios claros, sin sorpresas. Reservas con un anticipo y el resto lo pagas en la barbería.</p>
+        </div>
+        <div class="services">
+            @foreach($bookServices as $svc)
+                <article class="svc reveal {{ !empty($svc['popular']) ? 'popular' : '' }}">
+                    @if(!empty($svc['popular']))<span class="tag">Más pedido</span>@endif
+                    <div class="ico"><svg><use href="#i-{{ $svc['icon'] }}"/></svg></div>
+                    <h3>{{ $svc['name'] }}</h3>
+                    <p>{{ $svc['desc'] }}</p>
+                    <div class="meta">
+                        <div>
+                            <div class="price">S/ {{ $svc['price'] }}</div>
+                            <div class="sub"><span>{{ $svc['min'] }} min</span>@if($svc['deposit'] > 0)<span>Anticipo S/ {{ $svc['deposit'] }}</span>@endif</div>
+                        </div>
+                        <button class="btn btn-blue btn-sm" @click="book(@js($svc['id']))">Reservar</button>
+                    </div>
+                </article>
+            @endforeach
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Cómo funciona ═══ --}}
+<section class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="steps">
+            <div class="step reveal"><h4>Elige servicio y hora</h4><p>Ves en tiempo real los turnos libres y escoges el que te acomoda.</p></div>
+            <div class="step reveal"><h4>Asegura tu turno</h4><p>Un pequeño anticipo reserva tu silla. El resto lo pagas al terminar.</p></div>
+            <div class="step reveal"><h4>Llega y luce majestuoso</h4><p>Te confirmamos por WhatsApp y te recordamos cuándo te toca volver.</p></div>
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Club de fidelidad (exclusivo) ═══ --}}
+@if($club['enabled'])
+<section id="club" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="club reveal">
+            <div>
+                <span class="kicker"><svg><use href="#i-crown"/></svg> Exclusivo</span>
+                @php [$clubA, $clubB] = array_pad(explode(' ', $brand['club'], 2), 2, ''); @endphp
+                <h2 class="display">{{ $clubA }} <span class="metal">{{ $clubB }}</span></h2>
+                <p>Nuestro club para clientes frecuentes. Entras por invitación de tu barbero o solicitándolo; cada visita suma a tu tarjeta.</p>
+                <ul>
+                    <li><svg><use href="#i-check"/></svg> Cada corte suma un sello a tu tarjeta digital.</li>
+                    <li><svg><use href="#i-check"/></svg> Al completar {{ $club['target'] }} sellos, tu siguiente corte va por la casa.</li>
+                    @if($club['auto'] > 0)<li><svg><use href="#i-check"/></svg> Entras solo al cumplir {{ $club['auto'] }} visitas.</li>@endif
+                    <li><svg><use href="#i-check"/></svg> Beneficios y promociones solo para miembros.</li>
+                </ul>
+                @if($live)
+                    <div class="club-state">
+                        <template x-if="club.status === 'active'">
+                            <p><b x-text="club.rewards > 0 ? '🎁 Tienes ' + club.rewards + (club.rewards > 1 ? ' cortes gratis' : ' corte gratis') + '. Avísale a tu barbero al llegar.' : 'Eres miembro 👑 Te faltan ' + (club.target - club.stamps) + ' sellos para tu corte gratis.'"></b></p>
+                        </template>
+                        <template x-if="club.status === 'requested'">
+                            <p><b>Solicitud enviada.</b> Tu barbero la revisará y te avisaremos.</p>
+                        </template>
+                        <template x-if="club.status === 'declined'">
+                            <p>Por ahora tu ingreso no fue aprobado. Pregúntale a tu barbero en tu próxima visita.</p>
+                        </template>
+                        <template x-if="!club.status || club.status === 'cancelled'">
+                            <button class="btn btn-ghost" @click="joinClub()" :disabled="saving"><svg><use href="#i-gift"/></svg> <span x-text="customer ? 'Solicitar unirme' : 'Quiero ser parte del club'"></span></button>
+                        </template>
+                        <p class="err" x-show="clubError" x-text="clubError"></p>
+                    </div>
+                @elseif($waBase)
+                    <a class="btn btn-ghost" target="_blank" rel="noopener" href="{{ $waBase }}?text={{ rawurlencode('Hola ' . $store->name . ' 👑, quiero solicitar mi ingreso al Club.') }}">
+                        <svg><use href="#i-gift"/></svg> Quiero ser parte del club
+                    </a>
+                @endif
+            </div>
+            <div class="card-club" aria-hidden="true">
+                <div class="top">
+                    <div><b class="display metal" style="font-size:30px">{{ mb_strtoupper($brand['club']) }}</b><div class="slab" style="font-size:12px;color:var(--muted);letter-spacing:.14em">TARJETA DE MIEMBRO</div></div>
+                    <img src="{{ $logo }}" alt="">
+                </div>
+                <div class="stamps" :style="`grid-template-columns:repeat(${Math.min(5, club.target)},1fr)`">
+                    <template x-for="i in club.target" :key="i">
+                        <span class="stamp" :class="{ on: i <= shownStamps(), gift: i === club.target }">
+                            <svg x-show="i !== club.target"><use href="#i-crown"/></svg><svg x-show="i === club.target"><use href="#i-gift"/></svg>
+                        </span>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+@endif
+
+{{-- ═══ Reseñas (solo de clientes con cita atendida) ═══ --}}
+@if($reviews['count'] > 0)
+<section id="resenas" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-star"/></svg> Reseñas</span>
+            <h2 class="display">Lo que dicen <span class="metal">nuestros clientes</span></h2>
+            <p><b class="rating-big">{{ number_format($reviews['average'], 1) }}</b> de 5 · {{ $reviews['count'] }} {{ $reviews['count'] === 1 ? 'reseña' : 'reseñas' }} de clientes que vinieron a su cita.</p>
+        </div>
+        <div class="reviews">
+            @foreach($reviews['latest'] as $r)
+                <article class="review reveal">
+                    <div class="stars" aria-label="{{ $r['rating'] }} de 5">@for($i = 1; $i <= 5; $i++)<svg class="{{ $i <= $r['rating'] ? 'on' : '' }}"><use href="#i-star"/></svg>@endfor</div>
+                    @if($r['comment'])<p>“{{ $r['comment'] }}”</p>@endif
+                    <div class="rv-who"><b>{{ $r['name'] }}</b><span>{{ $r['service'] }} · {{ $r['date'] }}</span></div>
+                    @if($r['reply'])<div class="reply"><b>Respuesta de {{ $store->name }}:</b> {{ $r['reply'] }}</div>@endif
+                </article>
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
+{{-- ═══ Productos (ecommerce existente) ═══ --}}
+@if($products->isNotEmpty())
+<section id="productos" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-crown"/></svg> Tienda</span>
+            <h2 class="display">Lleva el estilo <span class="metal">a casa</span></h2>
+            <p>Los productos que usamos en la silla, para mantener tu corte impecable.</p>
+        </div>
+        <div class="products">
+            @foreach($products as $product)
+                <a class="prod reveal" href="{{ route('store.product', [$store->slug, $product->slug]) }}">
+                    <div class="img"><img src="{{ $product->image_url }}" alt="{{ $product->name }}" loading="lazy"></div>
+                    <div class="body">
+                        <h4>{{ $product->name }}</h4>
+                        <div class="p">S/ {{ number_format((float) $product->price, 2) }}
+                            @if($product->compare_price && $product->compare_price > $product->price)<s>S/ {{ number_format((float) $product->compare_price, 2) }}</s>@endif
+                        </div>
+                    </div>
+                </a>
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
+{{-- ═══ Galería (fotos y videos del negocio) ═══ --}}
+@if($gallery->isNotEmpty())
+<section id="galeria" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-scissors"/></svg> Galería</span>
+            <h2 class="display">Nuestro <span class="metal">trabajo</span></h2>
+        </div>
+        <div class="gallery">
+            @foreach($gallery as $item)
+                @if($item->isVideo())
+                    <a class="reveal is-video" href="{{ $item->image_url }}" target="_blank" rel="noopener" aria-label="{{ $item->title ?: 'Video de ' . $store->name }}">
+                        <video class="auto-video" src="{{ $item->image_url }}#t=0.1" muted loop playsinline preload="metadata"></video>
+                        <span class="play"><svg><use href="#i-play"/></svg></span>
+                    </a>
+                @else
+                <a class="reveal" href="{{ $item->link_url ?: $item->image_url }}" target="_blank" rel="noopener">
+                    <img src="{{ $item->image_url }}" alt="{{ $item->title ?: 'Trabajo de ' . $store->name }}" loading="lazy">
+                </a>
+                @endif
+            @endforeach
+        </div>
+    </div>
+</section>
+@endif
+
+{{-- ═══ Horario y ubicación ═══ --}}
+<section id="visitanos" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-pin"/></svg> Visítanos</span>
+            <h2 class="display">Horario y <span class="metal">ubicación</span></h2>
+        </div>
+        <div class="visit">
+            <div class="panel reveal">
+                @foreach($dayNames as $num => $name)
+                    @php $h = $displayHours[$num] ?? null; @endphp
+                    <div class="hours-row {{ $num === $today ? 'today' : '' }}">
+                        <span>{{ $name }}{{ $num === $today ? ' (hoy)' : '' }}</span>
+                        <span>{{ $h ? collect($h)->map(fn ($w) => $fmtHour($w[0]) . ' – ' . $fmtHour($w[1]))->implode(' · ') : 'Cerrado' }}</span>
+                    </div>
+                @endforeach
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:22px">
+                    <button class="btn btn-blue btn-sm" @click="book()"><svg><use href="#i-cal"/></svg> Reservar</button>
+                    @if($address)
+                        <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query={{ urlencode($store->name . ' ' . $address) }}"><svg><use href="#i-pin"/></svg> Cómo llegar</a>
+                    @endif
+                </div>
+            </div>
+            <div class="map reveal">
+                @if($address)
+                    <iframe title="Mapa de {{ $store->name }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
+                            src="https://www.google.com/maps?q={{ urlencode($store->name . ' ' . $address) }}&output=embed"></iframe>
+                @else
+                    <div class="empty" style="height:100%;display:grid;place-items:center;border:0">La dirección se mostrará aquí en cuanto la registres en tu panel.</div>
+                @endif
+            </div>
+        </div>
+    </div>
+</section>
+
+<footer>
+    <div class="wrap">
+        <div>© {{ now()->year }} {{ $store->name }}{{ $address ? ' · ' . $address : '' }}</div>
+        <nav aria-label="Legal">
+            <a href="{{ route('legal.privacy') }}">Política de privacidad</a>
+            <a href="{{ route('legal.terms') }}">Términos y condiciones</a>
+            <a href="{{ route('legal.refunds') }}">Reembolsos</a>
+        </nav>
+    </div>
+</footer>
+
+@if($waBase)
+<a class="wa-float" href="{{ $waBase }}" target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp"><svg><use href="#i-wa"/></svg></a>
+@endif
+<div class="mobile-bar">
+    <button class="btn btn-blue" @click="book()"><svg><use href="#i-cal"/></svg> Reservar mi cita</button>
+    @if($waBase)<a class="btn wa" href="{{ $waBase }}" target="_blank" rel="noopener" aria-label="WhatsApp"><svg><use href="#i-wa"/></svg></a>@endif
+</div>
+
+{{-- ═══ Reserva (interfaz final; mientras no exista el módulo de citas se envía por WhatsApp) ═══ --}}
+<div class="overlay" x-show="open" x-cloak x-transition.opacity @click.self="open = false" role="dialog" aria-modal="true" aria-labelledby="book-title">
+    <div class="sheet" x-show="open" x-transition>
+        <div class="sheet-head">
+            <div class="row">
+                <h3 id="book-title" class="display" x-text="title()"></h3>
+                <button class="close" @click="open = false" aria-label="Cerrar">✕</button>
+            </div>
+            <div class="progress"><i :class="step >= 1 && 'on'"></i><i :class="step >= 2 && 'on'"></i><i :class="step >= 3 && 'on'"></i></div>
+        </div>
+
+        <div class="sheet-body">
+            {{-- Paso 1: servicio --}}
+            <div x-show="step === 1">
+                <template x-for="s in services" :key="s.id">
+                    <button class="opt" :class="sel === s.id && 'sel'" @click="sel = s.id; usePromo = usePromo && s.id === promo.service">
+                        <span><b x-text="s.name"></b><small x-text="s.min + ' min · Anticipo S/ ' + s.deposit"></small></span>
+                        <span class="pr" x-text="'S/ ' + priceOf(s)"></span>
+                    </button>
+                </template>
+            </div>
+
+            {{-- Paso 2: día y hora --}}
+            <div x-show="step === 2">
+                <p class="label">Día</p>
+                <div class="days">
+                    <template x-for="d in days" :key="d.key">
+                        <button class="day" :class="date === d.key && 'sel'" :disabled="!dayOpen(d)" @click="date = d.key; time = null">
+                            <span x-text="d.dow"></span><b x-text="d.num"></b><span x-text="d.mon"></span>
+                        </button>
+                    </template>
+                </div>
+                <p class="label">Hora</p>
+                <div class="slots" x-show="slots.length">
+                    <template x-for="t in slots" :key="t">
+                        <button class="slot" :class="time === t && 'sel'" @click="time = t" x-text="fmt(t)"></button>
+                    </template>
+                </div>
+                <div class="empty" x-show="loading">Buscando turnos libres…</div>
+                <div class="empty" x-show="!loading && date && !slots.length">No quedan turnos este día. Prueba con otro.</div>
+                <div class="empty" x-show="!loading && !date">No hay turnos libres en los próximos días. Escríbenos por WhatsApp.</div>
+            </div>
+
+            {{-- Paso 3: resumen + cuenta. Los términos se aceptan UNA vez, al crear/completar el Tribio Pass; nunca por reserva. --}}
+            <div x-show="step === 3">
+                <div class="summary">
+                    <div><span>Servicio</span><span x-text="service()?.name"></span></div>
+                    <div><span>Fecha</span><span x-text="dateLabel()"></span></div>
+                    <div><span>Hora</span><span x-text="time ? fmt(time) : ''"></span></div>
+                    <div><span>Precio</span><span x-text="'S/ ' + priceOf(service())"></span></div>
+                    <div class="total"><span>Anticipo para reservar</span><span x-text="'S/ ' + depositOf(service())"></span></div>
+                    <div><span>Pagas en la barbería</span><span x-text="'S/ ' + (priceOf(service()) - depositOf(service()))"></span></div>
+                </div>
+                {{-- A) Cliente nuevo (sin sesión): crea su Tribio Pass con Google --}}
+                <div x-show="mode() === 'guest'">
+                    <div class="pass">
+                        <b>Crea tu Tribio Pass para confirmar</b>
+                        <p>Entra con tu cuenta de Google. Es una sola vez: tus próximas reservas serán en un toque.</p>
+                        @if($googleReady)
+                            <button type="button" class="btn btn-google" @click="goGoogle()">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 01-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0012 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 010-4.6V6.6h-4a12 12 0 000 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 001.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg>
+                                Continuar con Google
+                            </button>
+                        @else
+                            <p class="err">El acceso con Google aún no está disponible. Envía tu reserva por WhatsApp.</p>
+                        @endif
+                    </div>
+                </div>
+
+                {{-- B) Primera vez con la cuenta: celular + consentimientos (solo esta vez) --}}
+                <div x-show="mode() === 'complete'">
+                    <div class="pass">
+                        <b>Completa tu Tribio Pass</b>
+                        <p>Solo esta vez. Después no volveremos a pedirte estos datos.</p>
+                    </div>
+                    <div class="field">
+                        <label for="bk-name">Nombre y apellido</label>
+                        <input id="bk-name" type="text" x-model.trim="name" autocomplete="name" maxlength="80">
+                    </div>
+                    <div class="field">
+                        <label for="bk-phone">Celular (WhatsApp)</label>
+                        <div class="phone"><span>+51</span><input id="bk-phone" type="tel" inputmode="numeric" maxlength="9" x-model="phone" @input="phone = phone.replace(/\D/g, '')" autocomplete="tel-national" placeholder="9XX XXX XXX"></div>
+                        <p class="err" x-show="phone.length && !phoneOk()">Ingresa un celular válido de 9 dígitos que empiece con 9.</p>
+                    </div>
+                    <template x-if="!customer?.terms_accepted">
+                        <label class="check"><input type="checkbox" x-model="acceptPrivacy">
+                            <span>He leído y acepto la <a href="{{ route('legal.privacy') }}" target="_blank">Política de privacidad</a> y los <a href="{{ route('legal.terms') }}" target="_blank">Términos y condiciones</a> de Tribio Pass. <b>(Obligatorio)</b></span>
+                        </label>
+                    </template>
+                    <label class="check"><input type="checkbox" x-model="acceptWa">
+                        <span>Quiero recibir por WhatsApp la confirmación de mis citas y recordatorios. Puedo darme de baja cuando quiera.</span>
+                    </label>
+                    <label class="check"><input type="checkbox" x-model="acceptPromos">
+                        <span>Quiero recibir promociones (opcional).</span>
+                    </label>
+                    <p class="err" x-show="error" x-text="error"></p>
+                    <p class="privacy-note"><svg><use href="#i-shield"/></svg> Solo usamos tu nombre y celular para gestionar tus citas. No los compartimos con terceros.</p>
+                </div>
+
+                {{-- C) Cliente con su Tribio Pass completo: sin formularios ni casillas --}}
+                <div x-show="mode() === 'ready'">
+                    <div class="who">
+                        <svg><use href="#i-check"/></svg>
+                        <span>Reservando como <b x-text="customer?.name"></b> · <span x-text="prettyPhone(customer?.phone)"></span></span>
+                        <button type="button" @click="logout()">¿No eres tú?</button>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Paso 4: reserva registrada en la agenda de la barbería --}}
+            <div x-show="step === 4" x-cloak>
+                <div class="done" x-show="phase() !== 'pay' && phase() !== 'expired'">
+                    <span class="done-ico"><svg><use href="#i-check"/></svg></span>
+                    <p x-show="phase() === 'confirmed'">Te esperamos. Te avisaremos por WhatsApp antes de tu cita.</p>
+                    <p x-show="phase() === 'reported'">Recibimos tu aviso de pago. La barbería lo revisará y te confirmará la cita.</p>
+                    <p x-show="phase() === 'cancelled'">Esta reserva ya no está activa.</p>
+                </div>
+                <p class="note-warn" x-show="phase() === 'expired'">Se acabó el tiempo para pagar el anticipo y el turno se liberó. Vuelve a elegir tu horario.</p>
+                <p class="note-warn" x-show="payState === 'verificando' && phase() === 'pay'">Estamos esperando la confirmación de Mercado Pago. Esto puede tardar unos segundos…</p>
+                <p class="note-warn" x-show="payState === 'rechazado' && phase() === 'pay'">El pago no se completó. Puedes intentarlo de nuevo o elegir otro medio.</p>
+
+                {{-- Anticipo: Mercado Pago (tarjeta, Yape dentro de MP) o Yape/Plin/transferencia que revisa la barbería --}}
+                <div x-show="phase() === 'pay'">
+                    <p class="pay-timer"><svg width="16" height="16"><use href="#i-clock"/></svg> Tu turno está apartado por <b x-text="holdLeft"></b></p>
+                    <div class="pay">
+                        <template x-if="payment.mercadopago">
+                            <div class="pay-opt" :class="payWith === 'mp' && 'on'">
+                                <button type="button" @click="payWith = 'mp'"><span class="rad"></span><span>Pagar en línea<small>Tarjeta o Yape · con Mercado Pago</small></span></button>
+                            </div>
+                        </template>
+                        <template x-for="m in payment.manual" :key="m.method">
+                            <div class="pay-opt" :class="payWith === m.method && 'on'">
+                                <button type="button" @click="payWith = m.method"><span class="rad"></span><span x-text="m.label"></span></button>
+                                <div class="pay-body" x-show="payWith === m.method">
+                                    <img x-show="m.qr_url" :src="m.qr_url" alt="Código QR para pagar">
+                                    <template x-if="m.phone || m.account">
+                                        <div class="num">
+                                            <span><small x-text="m.holder || m.bank || ''" style="display:block;color:var(--muted);font-size:12px"></small><b x-text="m.phone || m.account"></b></span>
+                                            <button type="button" @click="copy(m.phone || m.account)" x-text="copied ? '¡Copiado!' : 'Copiar'"></button>
+                                        </div>
+                                    </template>
+                                    <p x-show="m.cci" style="font-size:12px;margin:-6px 0 10px">CCI: <span x-text="m.cci"></span></p>
+                                    <p x-show="m.instructions" x-text="m.instructions" style="font-size:13px;margin-bottom:10px"></p>
+                                    <p style="margin-bottom:10px">Paga <b x-text="'S/ ' + booked?.deposit"></b> y escribe el número de operación que te muestra tu app.</p>
+                                    <div class="field">
+                                        <label :for="'op-' + m.method">N.º de operación</label>
+                                        <input :id="'op-' + m.method" type="text" inputmode="numeric" maxlength="40" x-model.trim="operation" autocomplete="off">
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="summary">
+                    <div><span>Servicio</span><span x-text="booked?.service"></span></div>
+                    <div><span>Fecha</span><span x-text="booked ? dateLabel(booked.date) : ''"></span></div>
+                    <div><span>Hora</span><span x-text="booked ? fmt(booked.time) : ''"></span></div>
+                    <div class="total" x-show="booked?.deposit > 0"><span>Anticipo</span><span x-text="'S/ ' + booked?.deposit"></span></div>
+                    <div><span>Pagas en la barbería</span><span x-text="booked ? 'S/ ' + +(booked.price - booked.deposit).toFixed(2) : ''"></span></div>
+                </div>
+            </div>
+
+            <p class="err" x-show="error && mode() !== 'complete'" x-text="error" style="margin-top:12px"></p>
+        </div>
+
+        <div class="sheet-foot">
+            <button class="btn btn-ghost" x-show="step > 1 && step < 4" @click="step--; error = ''">Atrás</button>
+            <button class="btn btn-blue" x-show="step < 3" :disabled="!canNext()" :class="!canNext() && 'is-off'" @click="canNext() && step++">Continuar</button>
+            <button class="btn btn-blue" x-show="step === 3 && mode() === 'complete'" :disabled="!canComplete() || saving" :class="(!canComplete() || saving) && 'is-off'" @click="complete()">
+                <span x-text="saving ? 'Guardando…' : 'Guardar y continuar'"></span>
+            </button>
+            <button class="btn btn-blue" x-show="step === 3 && mode() === 'ready'" :disabled="saving" :class="saving && 'is-off'" @click="confirm()">
+                <svg><use href="#i-check"/></svg> <span x-text="saving ? 'Reservando…' : 'Confirmar reserva'"></span>
+            </button>
+            <button class="btn btn-blue" x-show="step === 4 && phase() === 'pay' && payWith === 'mp'" :disabled="saving" :class="saving && 'is-off'" @click="payOnline()">
+                <span x-text="saving ? 'Abriendo Mercado Pago…' : 'Pagar S/ ' + booked?.deposit"></span>
+            </button>
+            <button class="btn btn-blue" x-show="step === 4 && phase() === 'pay' && payWith && payWith !== 'mp'" :disabled="saving || operation.length < 4" :class="(saving || operation.length < 4) && 'is-off'" @click="reportPaid()">
+                <span x-text="saving ? 'Enviando…' : 'Ya pagué'"></span>
+            </button>
+            <button class="btn btn-blue" x-show="step === 4 && phase() === 'expired'" @click="book(sel || booked?.service_id)">Elegir otro horario</button>
+            <button class="btn btn-blue" x-show="step === 4 && ['confirmed', 'reported', 'cancelled'].includes(phase())" @click="open = false">Listo</button>
+            @unless($googleReady)
+                <button class="btn btn-blue" x-show="step === 3 && mode() === 'guest'" @click="sendWhatsapp(service())">
+                    <svg><use href="#i-wa"/></svg> Enviar por WhatsApp
+                </button>
+            @endunless
+        </div>
+    </div>
+</div>
+
+<script>
+    function barberPage() {
+        const services = @json($bookServices);
+        const sampleHours = @json($mb['hours']);
+        const live = @json($live);
+        const today = @json($todayKey);
+        const promo = @json($promo) || {};
+        const PENDING_CLUB = 'mb_pending_club';
+        const wa = @json($waDigits);
+        const storeName = @json($store->name);
+        const urls = @json($bookingUrls);
+        const PENDING = 'mb_pending_booking';
+        const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+        const MON = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
+        const pad = n => String(n).padStart(2, '0');
+        const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+        const csrf = () => document.querySelector('meta[name=csrf-token]').content;
+        const getJson = async url => { const r = await fetch(url, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error(r.status); return r.json(); };
+
+        return {
+            open: false, step: 1, sel: null, usePromo: false, date: null, time: null,
+            customer: @json($customer),
+            name: '', phone: '', acceptPrivacy: false, acceptWa: false, acceptPromos: false,
+            saving: false, error: '', loading: false, slotList: [], dayCounts: {}, booked: null,
+            payment: { mercadopago: false, manual: [] }, payWith: null, operation: '', payState: null, holdLeft: '', copied: false, now: Date.now(),
+            services, promo, days: [], left: { d: null, h: null, m: null },
+            club: @json($club), clubError: '', stars: 0, comment: '', reviewDone: false, reviewError: '',
+
+            init() {
+                // Días desde "hoy" en la hora de la barbería (no la del teléfono del cliente).
+                const [y, mo, da] = today.split('-').map(Number);
+                for (let i = 0; i < 14; i++) {
+                    const d = new Date(y, mo - 1, da + i);
+                    this.days.push({ key: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, dow: i === 0 ? 'Hoy' : DOW[d.getDay()], num: d.getDate(), mon: MON[d.getMonth()], day: d.getDay(), date: d });
+                }
+                if (promo.until) { this.tick(); setInterval(() => this.tick(), 30000); }
+                if (this.customer) {
+                    this.name = this.customer.name || '';
+                    this.phone = (this.customer.phone || '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, '');
+                }
+                this.$watch('date', () => this.loadSlots());
+                this.$watch('sel', () => this.loadDays());
+                this.resumePending();
+                this.resumePayment();
+                if (this.customer && live && sessionStorage.getItem(PENDING_CLUB)) { sessionStorage.removeItem(PENDING_CLUB); this.joinClub(); }
+                const vo = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? e.target.play().catch(() => {}) : e.target.pause()), { threshold: .4 });
+                document.querySelectorAll('video.auto-video').forEach(v => vo.observe(v));
+                setInterval(() => this.clock(), 1000);
+                const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
+                document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+            },
+            tick() {
+                const ms = new Date(promo.until.replace(' ', 'T')) - new Date();
+                if (ms <= 0) { this.left = { d: null }; return; }
+                this.left = { d: Math.floor(ms / 864e5), h: pad(Math.floor(ms / 36e5) % 24), m: pad(Math.floor(ms / 6e4) % 60) };
+            },
+            book(id = null, withPromo = false) {
+                if (withPromo && promo.members_only && this.club.status !== 'active') {
+                    this.clubError = 'Esa promoción es solo para miembros del Club. Solicita tu ingreso aquí.';
+                    document.getElementById('club')?.scrollIntoView({ behavior: 'smooth' });
+                    return;
+                }
+                this.booked = null; this.error = '';
+                this.sel = id; this.usePromo = withPromo && id === promo.service;
+                this.step = id ? 2 : 1; this.time = null;
+                this.open = true;
+                if (id) this.loadDays();
+            },
+            service() { return this.services.find(s => s.id === this.sel); },
+            priceOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service) ? promo.price : s.price; },
+            depositOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service && promo.deposit !== undefined) ? promo.deposit : s.deposit; },
+
+            // ── Disponibilidad: en vivo desde la agenda real; en modo muestra, calculada con el horario de ejemplo ──
+            dayOpen(d) { return live ? (this.dayCounts[d.key] ?? 0) > 0 : !!sampleHours[d.day]; },
+            async loadDays() {
+                if (!this.sel) return;
+                if (!live) { this.pickDay(); return; }
+                this.loading = true;
+                try {
+                    const data = await getJson(`${urls.days}?servicio=${this.sel}`);
+                    this.dayCounts = Object.fromEntries(data.days.map(d => [d.date, d.slots]));
+                } catch (e) { this.error = 'No pudimos cargar los horarios. Revisa tu conexión.'; }
+                this.loading = false;
+                this.pickDay();
+            },
+            pickDay() {
+                if (this.date && this.days.find(d => d.key === this.date && this.dayOpen(d))) { this.loadSlots(); return; }
+                this.date = (this.days.find(d => this.dayOpen(d)) || {}).key || null;
+            },
+            async loadSlots() {
+                this.slotList = [];
+                if (!this.sel || !this.date) return;
+                if (!live) { this.slotList = this.sampleSlots(); return; }
+                this.loading = true;
+                try {
+                    const data = await getJson(`${urls.slots}?servicio=${this.sel}&fecha=${this.date}`);
+                    if (data.date === this.date) this.slotList = data.slots;
+                } catch (e) { this.error = 'No pudimos cargar los horarios. Revisa tu conexión.'; }
+                this.loading = false;
+            },
+            sampleSlots() {
+                const d = this.days.find(x => x.key === this.date); const h = d && sampleHours[d.day]; const s = this.service();
+                if (!h || !s) return [];
+                const out = [], now = new Date(), isToday = d.key === today, nowMin = now.getHours() * 60 + now.getMinutes() + 60;
+                for (let m = toMin(h[0]); m + s.min <= toMin(h[1]); m += 30) {
+                    if (isToday && m < nowMin) continue;
+                    out.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
+                }
+                return out;
+            },
+            get slots() { return this.slotList; },
+
+            fmt(t) { let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return `${h}:${pad(m)} ${ap}`; },
+            dateLabel(key = this.date) { const d = this.days.find(x => x.key === key); return d ? d.date.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }) : key; },
+            phoneOk() { return /^9\d{8}$/.test(this.phone); },
+            prettyPhone(p) { const d = (p || '').replace(/\D/g, '').replace(/^51(?=9\d{8}$)/, ''); return d.length === 9 ? `+51 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : (p || ''); },
+            canNext() { return this.step === 1 ? !!this.sel : !!(this.date && this.time); },
+
+            // guest → nuevo cliente (crea su Tribio Pass con Google) · complete → primera vez (celular + términos, una sola vez) · ready → reserva directa
+            mode() { return !this.customer ? 'guest' : (this.customer.profile_complete ? 'ready' : 'complete'); },
+            title() {
+                if (this.step === 4) return ({ confirmed: '¡Cita confirmada!', reported: '¡Aviso recibido!', pay: 'Paga tu anticipo', expired: 'Turno liberado', cancelled: 'Reserva cancelada' })[this.phase()];
+                return this.step === 1 ? 'Elige tu servicio' : this.step === 2 ? 'Elige día y hora' : ({ guest: 'Crea tu cuenta', complete: 'Completa tu cuenta', ready: 'Confirma tu reserva' })[this.mode()];
+            },
+            canComplete() { return this.name.length >= 3 && this.phoneOk() && (this.customer?.terms_accepted || this.acceptPrivacy); },
+
+            // La reserva elegida sobrevive al ida y vuelta con Google.
+            goGoogle() {
+                sessionStorage.setItem(PENDING, JSON.stringify({ sel: this.sel, usePromo: this.usePromo, date: this.date, time: this.time }));
+                window.location.href = urls.google;
+            },
+            async resumePending() {
+                let p = null;
+                try { p = JSON.parse(sessionStorage.getItem(PENDING) || 'null'); } catch (e) {}
+                if (!p || !this.customer) return;
+                sessionStorage.removeItem(PENDING);
+                if (new URLSearchParams(location.search).has('tribio_pass_login')) history.replaceState(null, '', location.pathname + location.hash);
+                if (!this.services.find(s => s.id === p.sel)) return;
+                this.sel = p.sel; this.usePromo = !!p.usePromo; this.open = true; this.step = 2;
+                await this.loadDays();
+                this.date = p.date; await this.loadSlots();
+                if (this.slots.includes(p.time)) { this.time = p.time; this.step = 3; }
+            },
+            async complete() {
+                if (!this.canComplete() || this.saving) return;
+                this.saving = true; this.error = '';
+                try {
+                    const res = await fetch(urls.complete, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() },
+                        body: JSON.stringify({ name: this.name, phone: this.phone, terms: this.acceptPrivacy ? 1 : 0, whatsapp: this.acceptWa ? 1 : 0, marketing: this.acceptPromos ? 1 : 0 }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) { this.error = data.errors ? Object.values(data.errors)[0][0] : 'No pudimos guardar tus datos. Intenta de nuevo.'; return; }
+                    this.customer = { ...this.customer, ...data.user };
+                } catch (e) {
+                    this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.';
+                } finally { this.saving = false; }
+            },
+            async logout() {
+                await fetch(urls.logout, { method: 'POST', headers: { 'Accept': 'application/json' } }).catch(() => {});
+                this.customer = null; this.name = ''; this.phone = '';
+            },
+
+            // ── Reservar: en vivo queda registrada en la agenda; en modo muestra se avisa por WhatsApp ──
+            async confirm() {
+                const s = this.service();
+                if (!s || !this.time || this.saving) return;
+                if (!live) { this.sendWhatsapp(s); return; }
+                this.saving = true; this.error = '';
+                try {
+                    const res = await fetch(urls.store, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() },
+                        body: JSON.stringify({ servicio: s.id, fecha: this.date, hora: this.time, promo: this.usePromo && s.id === promo.service ? promo.id : null }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.status === 401) { this.customer = null; return; }
+                    if (res.status === 409) { this.customer = { ...this.customer, profile_complete: false }; return; }
+                    if (!res.ok) {
+                        this.error = data.message || 'No pudimos reservar. Intenta de nuevo.';
+                        if (data.code === 'slot') { this.time = null; this.step = 2; await this.loadDays(); }
+                        return;
+                    }
+                    this.showBooked(data);
+                } catch (e) {
+                    this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.';
+                } finally { this.saving = false; }
+            },
+            // ── Anticipo ──
+            phase() {
+                const b = this.booked;
+                if (!b) return null;
+                if (b.status === 'confirmed' || b.status === 'in_service' || b.status === 'completed') return 'confirmed';
+                if (b.status !== 'pending_payment') return 'cancelled';
+                if (b.deposit_reported) return 'reported';
+                if (b.hold_expires_at && new Date(b.hold_expires_at).getTime() <= this.now) return 'expired';
+                return 'pay';
+            },
+            showBooked(data) {
+                this.booked = data.appointment; this.payment = data.payment || this.payment;
+                this.payWith = this.payment.mercadopago ? 'mp' : (this.payment.manual[0]?.method || null);
+                this.operation = ''; this.error = ''; this.step = 4; this.open = true; this.clock();
+            },
+            clock() {
+                this.now = Date.now();
+                const end = this.booked?.hold_expires_at && new Date(this.booked.hold_expires_at).getTime();
+                if (!end) { this.holdLeft = ''; return; }
+                const s = Math.max(0, Math.round((end - this.now) / 1000));
+                this.holdLeft = `${Math.floor(s / 60)}:${pad(s % 60)} min`;
+            },
+            async post(url, body = {}) {
+                const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() }, body: JSON.stringify(body) });
+                return { res, data: await res.json().catch(() => ({})) };
+            },
+            async payOnline() {
+                if (this.saving) return;
+                this.saving = true; this.error = '';
+                try {
+                    const { res, data } = await this.post(`${urls.store}/${this.booked.id}/pagar`);
+                    if (res.ok && data.redirect) { window.location.href = data.redirect; return; }
+                    this.error = data.message || 'No pudimos abrir Mercado Pago. Intenta de nuevo.';
+                    this.saving = false;
+                } catch (e) { this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; this.saving = false; }
+            },
+            async reportPaid() {
+                if (this.saving || this.operation.length < 4) return;
+                this.saving = true; this.error = '';
+                try {
+                    const { res, data } = await this.post(`${urls.store}/${this.booked.id}/pago-manual`, { metodo: this.payWith, operacion: this.operation });
+                    if (res.ok) { this.booked = data.appointment; return; }
+                    this.error = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'No pudimos enviar tu aviso. Intenta de nuevo.');
+                } catch (e) { this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; }
+                finally { this.saving = false; }
+            },
+            // ── Club y reseñas ──
+            shownStamps() { return this.club.status === 'active' || !live ? this.club.stamps : 0; },
+            async joinClub() {
+                if (this.saving) return;
+                this.clubError = '';
+                if (!this.customer) { sessionStorage.setItem(PENDING_CLUB, '1'); window.location.href = urls.google; return; }
+                this.saving = true;
+                try {
+                    const { res, data } = await this.post(urls.club);
+                    if (res.ok) { this.club = data.club; return; }
+                    if (res.status === 409) { this.clubError = 'Completa tu Tribio Pass (celular) para unirte: haz tu primera reserva o escríbenos.'; return; }
+                    this.clubError = data.message || 'No pudimos enviar tu solicitud. Intenta de nuevo.';
+                } catch (e) { this.clubError = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; }
+                finally { this.saving = false; }
+            },
+            async sendReview(id) {
+                if (this.saving || !this.stars) return;
+                this.saving = true; this.reviewError = '';
+                try {
+                    const { res, data } = await this.post(`${urls.store}/${id}/resena`, { estrellas: this.stars, comentario: this.comment });
+                    if (res.ok) { this.reviewDone = true; return; }
+                    this.reviewError = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'No pudimos publicar tu reseña. Intenta de nuevo.');
+                } catch (e) { this.reviewError = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; }
+                finally { this.saving = false; }
+            },
+            copy(text) {
+                navigator.clipboard?.writeText(text).then(() => { this.copied = true; setTimeout(() => this.copied = false, 1500); }).catch(() => {});
+            },
+            // Vuelta de Mercado Pago: ?reserva=ID&pago=estado. El estado real lo da el servidor, no la URL.
+            async resumePayment() {
+                const q = new URLSearchParams(location.search);
+                const id = q.get('reserva');
+                if (!id || !this.customer || !live) return;
+                this.payState = q.get('pago');
+                history.replaceState(null, '', location.pathname + location.hash);
+                for (let i = 0; i < 12; i++) {
+                    try { this.showBooked(await getJson(`${urls.store}/${encodeURIComponent(id)}`)); } catch (e) { return; }
+                    if (this.payState !== 'verificando' || this.phase() !== 'pay') return;
+                    await new Promise(r => setTimeout(r, 5000));
+                }
+            },
+            sendWhatsapp(s) {
+                const who = this.customer?.profile_complete ? [`• Nombre: ${this.customer.name}`, `• Celular: ${this.prettyPhone(this.customer.phone)}`] : [];
+                const msg = [
+                    `Hola ${storeName} 👑, quiero reservar:`,
+                    `• Servicio: ${s.name}${this.usePromo ? ' (promo)' : ''} — S/ ${this.priceOf(s)}`,
+                    `• Fecha: ${this.dateLabel()}`,
+                    `• Hora: ${this.fmt(this.time)}`,
+                    ...who,
+                ].join('\n');
+                if (!wa) { alert('Pronto podrás reservar en línea. Mientras tanto, acércate a la barbería.'); return; }
+                window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+                this.open = false;
+            },
+        };
+    }
+</script>
+</body>
+</html>

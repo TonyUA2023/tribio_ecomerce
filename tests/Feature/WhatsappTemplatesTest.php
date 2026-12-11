@@ -218,7 +218,7 @@ class WhatsappTemplatesTest extends TestCase
         Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.N1']]])]);
 
         $variables = app(TemplateService::class)->variables($template, ['nombre' => 'Rosa']);
-        $this->assertSame([['key' => 'nombre', 'label' => 'Primer nombre del cliente', 'value' => 'Rosa'], ['key' => 'fecha', 'label' => 'Dato {{fecha}}', 'value' => '']], $variables);
+        $this->assertSame([['key' => 'nombre', 'label' => 'Primer nombre del cliente', 'value' => 'Rosa'], ['key' => 'fecha', 'label' => 'Fecha de la cita', 'value' => '']], $variables);
 
         $this->actingAs($user)->post(route('dashboard.whatsapp.template', $chat->id), ['template_id' => $template->id, 'values' => ['nombre' => 'Rosa', 'fecha' => 'sábado 8']]);
 

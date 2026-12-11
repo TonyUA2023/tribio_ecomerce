@@ -19,7 +19,7 @@ class ProductReview extends Model
     public const MAX_REPLY   = 1000;
 
     protected $fillable = [
-        'store_id', 'product_id', 'user_id', 'order_item_id', 'reviewer_name',
+        'store_id', 'product_id', 'user_id', 'order_item_id', 'appointment_id', 'reviewer_name',
         'rating', 'comment', 'status', 'store_reply', 'store_replied_at', 'edited_at',
     ];
 
@@ -76,6 +76,12 @@ class ProductReview extends Model
     public function store()
     {
         return $this->belongsTo(Store::class);
+    }
+
+    /** Barbershops: the attended appointment this review is about (product_id is null then). */
+    public function appointment()
+    {
+        return $this->belongsTo(Appointment::class);
     }
 
     public function product()

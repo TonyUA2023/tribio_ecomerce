@@ -62,6 +62,9 @@ class CustomerPortalController extends Controller
                 'phone'     => $user->phone,
                 'role'      => $user->role,
                 'has_store' => $user->hasStore(),
+                // Terms are accepted once (on creating/completing the account), never again per booking or purchase.
+                'terms_accepted'   => $user->hasAcceptedTerms(),
+                'profile_complete' => $user->hasCompleteProfile(),
                 // Last document the buyer gave at any Tribio checkout, to pre-fill the next one.
                 'document'  => \App\Models\Order::where('user_id', $user->id)
                     ->whereNotNull('customer_document_number')
@@ -70,6 +73,55 @@ class CustomerPortalController extends Controller
                     ?->only(['customer_document_type', 'customer_document_number']),
             ],
             'addresses' => $user->customerAddresses()->get(),
+        ]);
+    }
+
+    /**
+     * Completes the Tribio Pass the first time it is used (typically right after "Continuar
+     * con Google"): mobile number plus the one-time consents. Terms are required only while
+     * the account has never accepted them; once given they are never asked again, and an
+     * already-recorded date is never overwritten. Opt-ins are optional and can be withdrawn.
+     */
+    public function completeProfile(Request $request)
+    {
+        $user = $request->user();
+        abort_unless($user && $user->canUseCustomerPortal(), 403);
+
+        $needsTerms = !$user->hasAcceptedTerms();
+        $data = $request->validate([
+            'name'     => 'required|string|min:3|max:80',
+            'phone'    => ['required', 'string', 'regex:/^9\d{8}$/'],
+            'terms'    => $needsTerms ? 'accepted' : 'nullable',
+            'whatsapp' => 'nullable|boolean',
+            'marketing'=> 'nullable|boolean',
+        ], [
+            'phone.regex'    => 'Ingresa un celular válido de 9 dígitos que empiece con 9.',
+            'terms.accepted' => 'Para crear tu Tribio Pass debes aceptar la Política de privacidad y los Términos.',
+        ]);
+
+        $user->fill(['name' => $data['name'], 'phone' => '+51' . $data['phone']]);
+
+        if (User::consentReady()) {
+            if ($needsTerms) {
+                $user->terms_accepted_at = now();
+            }
+            if ($request->has('whatsapp')) {
+                $user->whatsapp_opt_in_at = $request->boolean('whatsapp') ? ($user->whatsapp_opt_in_at ?? now()) : null;
+            }
+            if ($request->has('marketing')) {
+                $user->marketing_opt_in_at = $request->boolean('marketing') ? ($user->marketing_opt_in_at ?? now()) : null;
+            }
+        }
+        $user->save();
+
+        return response()->json([
+            'ok'   => true,
+            'user' => [
+                'name'             => $user->name,
+                'phone'            => $user->phone,
+                'terms_accepted'   => $user->hasAcceptedTerms(),
+                'profile_complete' => $user->hasCompleteProfile(),
+            ],
         ]);
     }
 

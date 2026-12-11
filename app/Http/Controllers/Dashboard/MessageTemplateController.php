@@ -50,7 +50,7 @@ class MessageTemplateController extends Controller
         abort_unless($this->schema->templatesReady(), 404);
         $store = $request->user()->currentStore();
 
-        if (isset(MessageTemplates::BUILTIN[$key])) {
+        if (isset(MessageTemplates::ALL_BUILTIN[$key])) {
             $templates->saveBuiltin($store, $key, trim($request->input('body')));
         } else {
             $templates->own($store, $key)->update(array_filter([
@@ -67,7 +67,7 @@ class MessageTemplateController extends Controller
         abort_unless($this->schema->templatesReady(), 404);
         $store = Auth::user()->currentStore();
 
-        if (isset(MessageTemplates::BUILTIN[$key])) {
+        if (isset(MessageTemplates::ALL_BUILTIN[$key])) {
             $templates->resetBuiltin($store, $key);
 
             return back()->with('success', 'Volvimos al mensaje original de Tribio.');

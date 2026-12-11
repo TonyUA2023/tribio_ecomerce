@@ -29,6 +29,9 @@ class StoreModuleGuard
     /** Advanced CRM (follow-ups, pipeline, templates, WhatsApp): Configuración → Módulos can switch it off. The customer list itself never goes away. */
     public const CRM_ONLY = ['dashboard.clientes.tasks.*', 'dashboard.clientes.deals.*', 'dashboard.clientes.templates.*', 'dashboard.clientes.whatsapp', 'dashboard.whatsapp.*'];
 
+    /** Barbershop tools (services, schedule, agenda): only for barbershops. */
+    public const BARBERSHOP_ONLY = ['dashboard.barberia.*'];
+
     public function handle(Request $request, Closure $next): Response
     {
         $store = $request->user()?->currentStore();
@@ -40,7 +43,8 @@ class StoreModuleGuard
             $store->isPosOnly() => $request->routeIs(...self::STOREFRONT_ONLY),
             !$store->hasPos()   => $request->routeIs(...self::POS_ONLY),
             default             => false,
-        }) || (!$store->hasCrm() && $request->routeIs(...self::CRM_ONLY));
+        }) || (!$store->hasCrm() && $request->routeIs(...self::CRM_ONLY))
+            || (!$store->isBarbershop() && $request->routeIs(...self::BARBERSHOP_ONLY));
         if (!$blocked) {
             return $next($request);
         }

@@ -30,6 +30,11 @@ class DashboardController extends Controller
             return redirect()->route('dashboard.simple.index');
         }
 
+        // A barbershop's home is its day: the agenda.
+        if ($store->isBarbershop()) {
+            return redirect()->route('dashboard.barberia.agenda.index');
+        }
+
         // A POS-only business lands on "Hoy", not on the online store's dashboard.
         if (\App\Models\Store::modesReady() && $store->isPosOnly()) {
             return $this->posHome($store, $report);

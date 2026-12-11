@@ -112,7 +112,9 @@
         <article id="resena-{{ $review->id }}" class="glass-card p-4 sm:p-5 {{ $review->isPublished() ? '' : 'opacity-80' }}" x-data="{ reply: {{ $replyOpen ? 'true' : 'false' }} }">
             <div class="flex flex-wrap items-start justify-between gap-2">
                 <div class="min-w-0">
-                    @if($productPublicUrl)
+                    @if($review->appointment_id && $review->relationLoaded('appointment'))
+                        <p class="text-white font-bold text-sm">💈 {{ $review->appointment?->service_name ?? 'Servicio' }}</p>
+                    @elseif($productPublicUrl)
                         <a href="{{ $productPublicUrl }}#resenas" target="_blank" rel="noopener" class="text-white font-bold text-sm hover:underline">{{ $review->product->name }}</a>
                     @else
                         <p class="text-white font-bold text-sm">{{ $review->product?->name ?? 'Producto eliminado' }}</p>

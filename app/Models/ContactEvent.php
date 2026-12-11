@@ -17,6 +17,7 @@ class ContactEvent extends Model
         'task'     => ['label' => 'Seguimiento hecho', 'icon' => '✅'],
         'deal'     => ['label' => 'Oportunidad', 'icon' => '💼'],
         'credit'   => ['label' => 'Fiado y pagos', 'icon' => '🧾'],
+        'appointment' => ['label' => 'Cita', 'icon' => '💈'],
     ];
 
     /** What the owner can log by hand (the others are written by the system). */

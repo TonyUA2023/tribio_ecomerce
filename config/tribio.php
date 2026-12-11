@@ -10,7 +10,7 @@ return [
         'operator_ruc' => '10710764153',
         'operator_location' => 'Huancayo, Junín, Perú',
         'contact_email' => 'jstackinfo@gmail.com',
-        'effective_date' => '22 de septiembre de 2026',
+        'effective_date' => '10 de diciembre de 2026',
     ],
 
     // Las plantillas de tienda viven en config/storefront.php (módulo "Plantillas").
@@ -61,6 +61,8 @@ return [
         'deporte'     => ['label' => 'Deporte y Fitness',    'icon' => '⚽'],
         'salud'       => ['label' => 'Salud y Belleza',      'icon' => '💄'],
         'servicios'   => ['label' => 'Servicios',            'icon' => '🔧'],
+        // Elegirlo convierte la tienda en barbería: agenda, servicios con cita y página de reservas.
+        'barberia'    => ['label' => 'Barbería',             'icon' => '💈'],
         'otros'       => ['label' => 'Otros',                'icon' => '🛍️'],
     ],
 
