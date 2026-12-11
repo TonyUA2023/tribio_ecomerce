@@ -178,7 +178,9 @@ class SunatInvoicingTest extends TestCase
 
         $this->actingAs($user)->get(route('dashboard.pos.documents.sunat'))->assertOk()->assertDontSee('BEGIN CERTIFICATE', false)->assertSee('Certificado cargado');
 
-        [$expired] = $this->certificate('secreto', -2);
+        // A certificate that has already expired (negative days are rejected by newer OpenSSL builds).
+        [$expired] = $this->certificate('secreto', 1);
+        $this->travel(2)->days();
         $this->actingAs($user)->post(route('dashboard.pos.documents.sunat.certificate'), ['certificate' => $expired, 'certificate_password' => 'secreto'])->assertSessionHasErrors('certificate');
     }
 
