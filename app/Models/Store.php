@@ -455,7 +455,18 @@ class Store extends Model
         // Choosing the rubro "Barbería" turns on the barbershop vertical; leaving it turns it off.
         static::saving(function (Store $store) {
             if ($store->isDirty('category') && \App\Services\Barbershop\BarbershopSchema::ready()) {
+                $becomes = $store->category === self::CATEGORY_BARBERSHOP && $store->getOriginal('business_type') !== self::BUSINESS_BARBERSHOP;
                 $store->business_type = $store->category === self::CATEGORY_BARBERSHOP ? self::BUSINESS_BARBERSHOP : null;
+                // A new barbershop starts with only what it needs: its booking page, no register nor Meta's
+                // WhatsApp inbox (both can be switched on in Configuración → Módulos).
+                if ($becomes) {
+                    if (self::modesReady()) {
+                        $store->mode = self::MODE_ONLINE;
+                    }
+                    if (self::crmReady()) {
+                        $store->crm_enabled = false;
+                    }
+                }
             }
         });
     }
@@ -473,6 +484,12 @@ class Store extends Model
     {
         return ($this->getAttributes()['business_type'] ?? null) === self::BUSINESS_BARBERSHOP
             && \App\Services\Barbershop\BarbershopSchema::ready();
+    }
+
+    /** Barbershops sell products (wax, shampoo…) only if they switch it on in Configuración → Módulos. Other stores always do. */
+    public function sellsProducts(): bool
+    {
+        return !$this->isBarbershop() || !empty(((array) ($this->booking_settings ?? []))['sell_products']);
     }
 
     public function bookingSetting(string $key): int

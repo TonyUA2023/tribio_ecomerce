@@ -109,7 +109,7 @@
     // $allProducts llega paginado: se toman sus productos, no el arreglo del paginador.
     $pageItems   = $allProducts instanceof \Illuminate\Pagination\AbstractPaginator ? $allProducts->getCollection() : collect($allProducts ?? []);
     $products    = collect($featuredProducts ?? [])->isNotEmpty() ? collect($featuredProducts) : $pageItems;
-    $products    = $products->take(8);
+    $products    = $store->sellsProducts() ? $products->take(8) : collect();
     $gallery     = collect($galleryItems ?? [])->take(8);
     $fmtHour     = fn (string $h) => \Illuminate\Support\Carbon::createFromFormat('H:i', $h)->format('g:i a');
 

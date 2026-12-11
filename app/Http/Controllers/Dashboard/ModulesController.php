@@ -21,14 +21,16 @@ class ModulesController extends Controller
         $store = $this->store($request);
 
         return view('dashboard.modules', [
-            'store'    => $store,
-            'ready'    => Store::modesReady(),
-            'crmReady' => Store::crmReady(),
-            'state'    => [
-                'store'  => $store->hasStorefront(),
-                'pos'    => $store->hasPos(),
-                'simple' => $store->isSimple(),
-                'crm'    => $store->hasCrm(),
+            'store'      => $store,
+            'barbershop' => $store->isBarbershop(),
+            'ready'      => Store::modesReady(),
+            'crmReady'   => Store::crmReady(),
+            'state'      => [
+                'store'    => $store->hasStorefront(),
+                'pos'      => $store->hasPos(),
+                'simple'   => $store->isSimple(),
+                'crm'      => $store->hasCrm(),
+                'products' => $store->sellsProducts(),
             ],
             'storeUrl' => route('store.show', $store->slug),
         ]);
@@ -38,6 +40,10 @@ class ModulesController extends Controller
     {
         $store = $this->store($request);
         abort_unless(Store::modesReady(), 404);
+
+        if ($store->isBarbershop()) {
+            return $this->updateBarbershop($request, $store);
+        }
 
         $withStore = $request->boolean('store');
         $withPos = $request->boolean('pos');
@@ -61,6 +67,20 @@ class ModulesController extends Controller
             : 'Guardamos los módulos de tu negocio. El menú ya muestra solo lo que usas.';
 
         return redirect()->route($openedStore ? 'dashboard.store.edit' : 'dashboard.modules.edit')->with('success', $message);
+    }
+
+    /**
+     * A barbershop always keeps its booking page (the base module); selling products, the register
+     * and Meta's WhatsApp inbox with the CRM tools are optional.
+     */
+    private function updateBarbershop(Request $request, Store $store): RedirectResponse
+    {
+        $store->update([
+            'mode'             => $request->boolean('pos') ? Store::MODE_BOTH : Store::MODE_ONLINE,
+            'booking_settings' => ['sell_products' => (int) $request->boolean('products')] + (array) ($store->booking_settings ?? []),
+        ] + (Store::crmReady() ? ['crm_enabled' => $request->boolean('crm')] : []));
+
+        return redirect()->route('dashboard.modules.edit')->with('success', 'Guardamos los módulos de tu barbería. El menú ya muestra solo lo que usas.');
     }
 
     private function store(Request $request): Store
