@@ -9,6 +9,22 @@ Solo a clientes que aceptaron recibirlos. Nunca promociones ni "te toca volver":
 
 Tribio usa **Evolution API v2.3.8** (autoalojada, código abierto). Es la última versión estable que no exige activar una licencia externa. No uses `latest`: desde la 2.4, el servidor deja de enviar si no está activado en los servidores de Evolution Foundation.
 
+## Instalación rápida (un solo comando)
+
+1. En tu proveedor de dominio, crea un registro **A** para un subdominio (por ejemplo `wa.tudominio.com`) que apunte a la IP del VPS. Espera unos minutos.
+2. Entra al VPS como root (por SSH o por la consola web de tu proveedor) y ejecuta:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TonyUA2023/tribio_ecomerce/claude/loving-hawking-9nf59s/docs/evolution-api/install.sh -o install.sh
+DOMAIN=wa.tudominio.com TRIBIO_IP=IP_DEL_SERVIDOR_DE_TRIBIO bash install.sh
+```
+
+Si el repositorio es privado, ese enlace no funciona: copia el contenido de `install.sh` en el VPS (con `nano install.sh`) y ejecuta la segunda línea.
+
+El script instala Docker y levanta Evolution API v2.3.8 con PostgreSQL, Redis y HTTPS automático (Caddy). Deja la privacidad configurada y genera las claves. Al final muestra las dos líneas que van en el `.env` de Tribio (paso 3). Si lo vuelves a ejecutar, conserva las claves.
+
+Los pasos 1 y 2 de abajo explican lo mismo a mano.
+
 ## 1. Servidor
 
 Un VPS pequeño basta para decenas de barberías (1 vCPU, 1–2 GB de RAM, Ubuntu 22.04 o 24.04, Docker y Docker Compose). Se recomienda un servidor propio de Tribio, separado del de la web.
