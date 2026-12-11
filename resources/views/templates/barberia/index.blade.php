@@ -122,6 +122,9 @@
         'profile_complete' => $authUser->hasCompleteProfile(),
     ] : null;
     $googleReady = filled(config('services.google.client_id'));
+    // The owner (or their team) looking at a page still in example mode gets told why, and what to do.
+    $ownerPreview = !$live && $store->exists && $store->isBarbershop() && $authUser
+        && app(\App\Services\Team\TeamAccess::class)->manages($authUser, $store);
 
     // Club y reseñas: reales en vivo; en modo muestra, la tarjeta de ejemplo y sin reseñas.
     $club = $live ? app(\App\Services\Barbershop\Club::class)->publicCard($store, $customer ? $authUser : null)
@@ -478,6 +481,12 @@
     </style>
 </head>
 <body x-data="barberPage()" x-init="init()" @keydown.escape.window="open = false">
+@if($ownerPreview)
+<div role="status" style="position:sticky;top:0;z-index:60;padding:10px 16px;background:#c9a35b;color:#16120e;font:600 13px/1.4 system-ui,sans-serif;text-align:center">
+    Tu página está en modo de ejemplo: los servicios y precios que ves no son los tuyos y aún no se puede reservar.
+    <a href="{{ route('dashboard.barberia.servicios.index') }}" style="text-decoration:underline;color:inherit">Agrega tus servicios en el panel</a> y la reserva en línea se activa sola.
+</div>
+@endif
 
 {{-- Íconos reutilizables --}}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1300,7 +1309,7 @@
                     `• Hora: ${this.fmt(this.time)}`,
                     ...who,
                 ].join('\n');
-                if (!wa) { alert('Pronto podrás reservar en línea. Mientras tanto, acércate a la barbería.'); return; }
+                if (!wa) { this.error = 'Esta barbería aún está preparando sus reservas en línea. Mientras tanto, acércate al local.'; return; }
                 window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
                 this.open = false;
             },

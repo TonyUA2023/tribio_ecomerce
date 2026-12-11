@@ -59,8 +59,8 @@
                 <p class="text-white/50 text-sm">Bloquea horas en que no atiendes (almuerzo, un trámite, vacaciones) o abre horas extra fuera de tu horario.</p>
             </div>
             <div class="flex gap-2">
-                <label class="btn-ghost py-1 px-3 text-sm cursor-pointer" :class="kind === 'closed' && 'ring-2 ring-sky-400'"><input type="radio" name="kind" value="closed" x-model="kind" class="sr-only"> No atiendo</label>
-                <label class="btn-ghost py-1 px-3 text-sm cursor-pointer" :class="kind === 'open' && 'ring-2 ring-sky-400'"><input type="radio" name="kind" value="open" x-model="kind" class="sr-only"> Abrir horas extra</label>
+                <label class="btn-ghost py-1 px-3 text-sm cursor-pointer" :class="kind === 'closed' && 'ring-2 ring-amber-500'"><input type="radio" name="kind" value="closed" x-model="kind" class="sr-only"> No atiendo</label>
+                <label class="btn-ghost py-1 px-3 text-sm cursor-pointer" :class="kind === 'open' && 'ring-2 ring-amber-500'"><input type="radio" name="kind" value="open" x-model="kind" class="sr-only"> Abrir horas extra</label>
             </div>
             <div class="grid sm:grid-cols-2 gap-3">
                 <div>

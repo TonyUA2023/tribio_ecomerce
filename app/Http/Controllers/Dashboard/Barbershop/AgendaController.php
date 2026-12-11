@@ -72,6 +72,8 @@ class AgendaController extends Controller
                 ->whereIn('contact_id', $appointments->pluck('contact_id')->filter())->get()->keyBy('contact_id')
             : collect();
 
+        $windows = $this->availability->windows($store->load('barberHours'), $day);
+
         return view('dashboard.barberia.agenda.index', [
             'store'        => $store,
             'day'          => $day,
@@ -86,8 +88,15 @@ class AgendaController extends Controller
                 'done'      => $appointments->where('status', Appointment::COMPLETED)->count(),
                 'pending'   => $active->whereIn('status', [Appointment::CONFIRMED, Appointment::PENDING_PAYMENT, Appointment::IN_SERVICE])->count(),
                 'collected' => round($collected, 2),
+                'expected'  => round((float) $active->sum('price'), 2),
             ],
-            'windows'      => $this->availability->windows($store->load('barberHours'), $day),
+            'occupancy'    => $this->occupancy($active, $windows),
+            'next'         => $this->nextUp($active),
+            'byService'    => $active->groupBy('service_name')
+                ->map(fn ($group, $name) => ['name' => $name, 'count' => $group->count(), 'total' => (float) $group->sum('price')])
+                ->sortByDesc('count')->values(),
+            'bySource'     => $active->countBy('source'),
+            'windows'      => $windows,
             'members'      => $members,
             'clubTarget'   => $club->settings($store)['stamps'],
             'setup'        => $this->setup($store),
@@ -202,7 +211,34 @@ class AgendaController extends Controller
         ])]);
     }
 
-    /** Finished: charges what is left (or uses a club free cut) and adds the club stamp. */
+    /**
+     * How full the day is: minutes booked against the minutes the shop is open, so the barber
+     * sees at a glance whether there is room for walk-ins.
+     *
+     * @param  \Illuminate\Support\Collection<int, Appointment>  $active
+     * @param  array<int, array{0: \Carbon\CarbonInterface, 1: \Carbon\CarbonInterface}>  $windows
+     * @return array{booked: int, open: int, percent: int}
+     */
+    private function occupancy($active, array $windows): array
+    {
+        $open = (int) collect($windows)->sum(fn ($w) => max(0, $w[0]->diffInMinutes($w[1])));
+        $booked = (int) $active->sum(fn (Appointment $a) => max(0, $a->starts_at->diffInMinutes($a->ends_at)));
+
+        return ['booked' => $booked, 'open' => $open, 'percent' => $open > 0 ? (int) min(100, round($booked / $open * 100)) : 0];
+    }
+
+    /** Who is in the chair now and who comes next (null when the day is over). */
+    private function nextUp($active): array
+    {
+        $now = now();
+        $waiting = [Appointment::CONFIRMED, Appointment::PENDING_PAYMENT];
+
+        return [
+            'chair' => $active->firstWhere('status', Appointment::IN_SERVICE),
+            'next'  => $active->first(fn (Appointment $a) => in_array($a->status, $waiting, true) && $a->ends_at->gt($now)),
+        ];
+    }
+
     /** First steps of a new barbershop; the card disappears once every step is done. */
     private function setup(\App\Models\Store $store): array
     {
@@ -217,6 +253,7 @@ class AgendaController extends Controller
         return collect($steps)->every('done') ? [] : $steps;
     }
 
+    /** Finished: charges what is left (or uses a club free cut) and adds the club stamp. */
     private function complete(Appointment $cita, string $method, bool $useReward): ?string
     {
         if (!in_array($cita->status, [Appointment::CONFIRMED, Appointment::IN_SERVICE, Appointment::PENDING_PAYMENT], true)) {

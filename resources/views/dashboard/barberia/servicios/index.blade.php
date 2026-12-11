@@ -17,7 +17,7 @@
         @if($service->image_url)
             <img src="{{ $service->image_url }}" alt="" class="w-14 h-14 rounded-xl object-cover">
         @else
-            <span class="w-14 h-14 rounded-xl grid place-items-center text-xl" style="background:rgba(56,189,248,.12)">{{ ['scissors' => '✂️', 'clipper' => '💈', 'beard' => '🧔', 'razor' => '🪒', 'crown' => '👑'][$service->icon] ?? '✂️' }}</span>
+            <span class="w-14 h-14 rounded-xl grid place-items-center text-xl bb-tile">{{ ['scissors' => '✂️', 'clipper' => '💈', 'beard' => '🧔', 'razor' => '🪒', 'crown' => '👑'][$service->icon] ?? '✂️' }}</span>
         @endif
         <div class="flex-1 min-w-[200px]">
             <p class="text-white font-semibold">{{ $service->name }}
