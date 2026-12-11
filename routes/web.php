@@ -97,6 +97,10 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
     // Configuración de la tienda
     Route::get('/tienda/configuracion', [StoreSettingsController::class, 'edit'])->name('store.edit');
     Route::post('/tienda/configuracion', [StoreSettingsController::class, 'update'])->name('store.update');
+    Route::get('/tienda/contacto', [StoreSettingsController::class, 'contact'])->name('store.contact');
+    Route::post('/tienda/contacto', [StoreSettingsController::class, 'updateContact'])->name('store.contact.update');
+    Route::get('/tienda/avanzado', [StoreSettingsController::class, 'advanced'])->name('store.advanced');
+    Route::post('/tienda/avanzado', [StoreSettingsController::class, 'updateAdvanced'])->name('store.advanced.update');
     Route::post('/tienda/logo', [StoreSettingsController::class, 'uploadLogo'])->name('store.logo');
     Route::post('/tienda/logo/paleta', [StoreSettingsController::class, 'refreshLogoPalette'])->name('store.logo.palette');
     Route::post('/tienda/portada', [StoreSettingsController::class, 'uploadCover'])->name('store.cover');
@@ -128,6 +132,7 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
     // Shipping
     Route::get('/tienda/envios', [\App\Http\Controllers\Dashboard\ShippingController::class, 'index'])->name('shipping.index');
     Route::post('/tienda/envios', [\App\Http\Controllers\Dashboard\ShippingController::class, 'store'])->name('shipping.store');
+    Route::post('/tienda/envios/reglas', [\App\Http\Controllers\Dashboard\ShippingController::class, 'updateSettings'])->name('shipping.settings');
     Route::delete('/tienda/envios/{shipping}', [\App\Http\Controllers\Dashboard\ShippingController::class, 'destroy'])->name('shipping.destroy');
 
     // Pasarela de pago

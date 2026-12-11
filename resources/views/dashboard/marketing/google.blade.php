@@ -78,7 +78,7 @@
                         <span class="text-sm text-white font-semibold">Uso mi propia cuenta de Google Merchant Center</span>
                         <span class="block text-xs text-white/50 mt-0.5">
                             @if($hasCustomDomain) Para manejar tú mismo tu cuenta y tus anuncios de Shopping con tu dominio <strong class="text-white/70">{{ $store->custom_domain }}</strong>.
-                            @else Necesita un dominio propio. Puedes conectarlo en <a href="{{ route('dashboard.store.edit') }}" class="text-tribio-cyan underline">Mi tienda</a> cuando lo tengas.
+                            @else Necesita un dominio propio. Puedes conectarlo en <a href="{{ route('dashboard.store.advanced') }}" class="text-tribio-cyan underline">Mi tienda</a> cuando lo tengas.
                             @endif
                         </span>
                     </span>

@@ -104,13 +104,48 @@ class BarbershopDashboardDesignTest extends TestCase
         $this->actingAs($this->owner)->get($page)->assertOk()->assertDontSee('Tu página está en modo de ejemplo');
     }
 
-    public function test_the_address_is_set_in_business_details_and_shown_with_the_map(): void
+    public function test_the_address_is_set_in_contact_and_shown_with_the_map(): void
     {
-        $this->actingAs($this->owner)->get(route('dashboard.store.edit'))->assertOk()->assertSee('Dirección del local');
-        $this->post(route('dashboard.store.update'), ['name' => 'Majestic Barber', 'category' => 'barberia', 'build_mode' => $this->store->build_mode ?? 'builder',
-            'address' => 'Av. Arequipa 1234', 'city' => 'Lima'])->assertSessionHasNoErrors();
-        $this->assertSame('Av. Arequipa 1234', $this->store->fresh()->address);
+        $this->actingAs($this->owner)->get(route('dashboard.store.contact'))->assertOk()->assertSee('Dirección del local');
+        $this->post(route('dashboard.store.contact.update'), ['whatsapp_phone' => '+51 987 654 321', 'address' => 'Av. Arequipa 1234', 'city' => 'Lima',
+            'instagram_url' => '@majesticbarber', 'facebook_url' => 'facebook.com/majestic'])->assertSessionHasNoErrors();
+        $store = $this->store->fresh();
+        $this->assertSame('Av. Arequipa 1234', $store->address);
+        $this->assertSame('51987654321', $store->whatsapp_phone);
+        $this->assertSame('https://instagram.com/majesticbarber', $store->instagram_url);
+        $this->assertSame('https://facebook.com/majestic', $store->facebook_url);
 
         $this->get(route('store.show', $this->store->slug))->assertOk()->assertSee('Av. Arequipa 1234, Lima')->assertSee('Cómo llegar');
+    }
+
+    public function test_business_details_keep_only_the_basics_and_no_page_wipes_another(): void
+    {
+        $this->store->update(['whatsapp_phone' => '51911111111', 'address' => 'Jr. Lima 1', 'custom_domain' => 'majestic.pe',
+            'enabled_countries' => ['PE', 'US'], 'country_shipping_costs' => ['US' => 30], 'national_shipping_cost' => 12]);
+
+        $this->actingAs($this->owner)->get(route('dashboard.store.edit'))->assertOk()
+            ->assertSee('Lo principal')->assertSee('Logo y portada')
+            ->assertDontSee('name="whatsapp_phone"', false)->assertDontSee('name="address"', false)
+            ->assertDontSee('Pasarela de Pago')->assertDontSee('name="national_shipping_cost"', false)
+            ->assertDontSee('name="custom_domain"', false)->assertDontSee('name="build_mode"', false)
+            ->assertSee(route('dashboard.store.contact'))->assertSee(route('dashboard.store.advanced'));
+
+        $this->post(route('dashboard.store.update'), ['name' => 'Majestic Barber', 'category' => 'barberia'])->assertSessionHasNoErrors();
+        $this->post(route('dashboard.store.contact.update'), ['whatsapp_phone' => '51922222222', 'address' => 'Jr. Lima 1'])->assertSessionHasNoErrors();
+
+        $store = $this->store->fresh();
+        $this->assertSame('Majestic Barber', $store->name);
+        $this->assertSame('51922222222', $store->whatsapp_phone);
+        $this->assertSame('majestic.pe', $store->custom_domain);
+        $this->assertSame(['PE', 'US'], $store->enabled_countries);
+        $this->assertEquals(['US' => 30], $store->country_shipping_costs);
+        $this->assertEquals(12, $store->national_shipping_cost);
+
+        // A barbershop's advanced page is just the domain.
+        $this->get(route('dashboard.store.advanced'))->assertOk()->assertSee('Dominio propio')
+            ->assertDontSee('Ventas por encargo')->assertDontSee('name="is_multilanguage_enabled"', false);
+        $this->post(route('dashboard.store.advanced.update'), ['custom_domain' => 'https://www.majesticbarber.pe/'])->assertSessionHasNoErrors();
+        $this->assertSame('www.majesticbarber.pe', $this->store->fresh()->custom_domain);
+        $this->assertSame('51922222222', $this->store->fresh()->whatsapp_phone);
     }
 }

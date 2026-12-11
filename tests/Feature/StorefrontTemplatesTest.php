@@ -247,12 +247,12 @@ class StorefrontTemplatesTest extends TestCase
     public function test_store_settings_defers_hero_copy_to_the_module_only_for_customizable_templates(): void
     {
         $soft = $this->storeFor('soft-market');
-        $this->actingAs($soft->user)->get(route('dashboard.store.edit'))->assertOk()
+        $this->actingAs($soft->user)->get(route('dashboard.store.advanced'))->assertOk()
             ->assertSee('Personalizar portada')
             ->assertDontSee('name="hero_title"', false);
 
         $maetek = $this->lockedMaetekLikeStore();
-        $this->actingAs($maetek->user)->get(route('dashboard.store.edit'))->assertOk()
+        $this->actingAs($maetek->user)->get(route('dashboard.store.advanced'))->assertOk()
             ->assertSee('name="hero_title"', false);
     }
 

@@ -113,7 +113,8 @@ class DashboardNav
             self::item('dashboard.marketing.index', 'megaphone', 'Marketing'),
             self::item('dashboard.galeria.index', 'image', 'Galería'),
             self::item('dashboard.plantillas.index', 'palette', 'Plantillas'),
-            self::item('dashboard.store.edit', 'store', 'Mi tienda'),
+            self::item('dashboard.store.edit', 'store', 'Mi tienda', null, ['match' => ['dashboard.store.edit', 'dashboard.store.advanced']]),
+            self::item('dashboard.store.contact', 'phone', 'Contacto y redes', null, ['match' => ['dashboard.store.contact']]),
 
             self::item('dashboard.productos.index', 'box', 'Productos', 'Productos y stock'),
             self::item('dashboard.categorias.index', 'folder', 'Categorías'),
@@ -152,7 +153,8 @@ class DashboardNav
         $items[] = self::item('dashboard.resenas.index', 'star', 'Reseñas', 'Mi página');
         $items[] = self::item('dashboard.galeria.index', 'image', 'Fotos y videos');
         $items[] = self::item('dashboard.gateway.edit', 'wallet', 'Cobros en línea');
-        $items[] = self::item('dashboard.store.edit', 'store', 'Datos del negocio');
+        $items[] = self::item('dashboard.store.edit', 'store', 'Datos del negocio', null, ['match' => ['dashboard.store.edit', 'dashboard.store.advanced']]);
+        $items[] = self::item('dashboard.store.contact', 'phone', 'Contacto y redes', null, ['match' => ['dashboard.store.contact']]);
         $items[] = self::item('dashboard.whatsapp.index', 'chat', 'WhatsApp');
 
         return $items;
