@@ -175,6 +175,28 @@ class BarbershopLinkedWhatsappTest extends TestCase
         $this->assertDatabaseHas('contact_events', ['contact_id' => Contact::sole()->id, 'type' => 'whatsapp']);
     }
 
+    public function test_a_booking_with_a_promotion_says_so_in_both_notices(): void
+    {
+        $this->linked();
+        $promo = $this->store->barberPromotions()->create(['barber_service_id' => $this->cut->id, 'kicker' => 'Navidad', 'title' => 'Corte navideño',
+            'promo_price' => 20, 'ends_at' => now()->addDays(10)]);
+        $appointment = app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-15', '16:00', $this->customer(), $promo);
+        $this->assertTrue($appointment->promo_applied);
+
+        $notices = app(LinkedWhatsapp::class);
+        foreach ([LinkedWhatsapp::CONFIRMED, LinkedWhatsapp::REMINDER] as $kind) {
+            $text = $notices->compose($appointment->fresh(), $kind);
+            $this->assertStringContainsString('promo', $text);
+            $this->assertStringContainsString('Corte navideño', $text);
+            $this->assertStringContainsString('S/ 20', $text);
+        }
+
+        $regular = app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-16', '16:00', $this->customer());
+        $this->assertStringNotContainsString('promo', $notices->compose($regular, LinkedWhatsapp::CONFIRMED));
+
+        $this->actingAs($this->owner)->get(route('dashboard.barberia.agenda.index', ['fecha' => '2026-12-15']))->assertOk()->assertSee('🏷️ Promo');
+    }
+
     public function test_no_message_without_consent_or_for_a_walk_in_served_now(): void
     {
         $this->linked();

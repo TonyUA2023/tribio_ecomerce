@@ -206,6 +206,7 @@
                                     @if($a->contact)<a href="{{ route('dashboard.clientes.show', $a->contact) }}">{{ $a->customer_name }}</a>@else{{ $a->customer_name }}@endif
                                     <span class="badge {{ $badge[$a->status] ?? 'badge-gray' }}">{{ $a->depositReported() ? 'Pago por verificar' : $a->statusLabel() }}</span>
                                     @if($m)<span class="badge badge-purple" title="Club">👑 {{ $m->stamps }}/{{ $clubTarget }}{{ $m->rewards ? ' · 🎁 ' . $m->rewards : '' }}</span>@endif
+                                    @if($a->promo_applied)<span class="badge badge-gold">🏷️ Promo</span>@endif
                                     @if($a->reward_redeemed)<span class="badge badge-green">🎁 Corte gratis</span>@endif
                                 </p>
                                 <p class="bb-appt-service">

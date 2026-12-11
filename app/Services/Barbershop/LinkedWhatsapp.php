@@ -45,6 +45,20 @@ class LinkedWhatsapp
         ],
     ];
 
+    /** Booked with a promotion: the message says so, with the promo's name and price. */
+    private const PROMO_TEXTS = [
+        self::CONFIRMED => [
+            'Hola {nombre} 👋 Tu cita en {tienda} quedó confirmada con la promo 🎉 «{promo}»: {servicio} a {precio}, el {fecha} a las {hora}. Si no puedes venir, avísame por aquí y libero tu turno.',
+            '¡Listo, {nombre}! Separaste la promo «{promo}» en {tienda} 🎉 Te esperamos el {fecha} a las {hora} para tu {servicio} a {precio}. Cualquier cambio, me escribes por aquí.',
+            '{nombre}, tu reserva con la promo «{promo}» en {tienda} está confirmada ✅ {servicio} a {precio} · {fecha}, {hora}. Si se te complica, respóndeme este mensaje.',
+        ],
+        self::REMINDER => [
+            'Hola {nombre}, te recuerdo tu cita de hoy en {tienda} a las {hora}, con tu promo «{promo}» ({servicio} a {precio}). ¡Nos vemos en un rato! 💈',
+            '{nombre}, en unos 30 minutos es tu cita en {tienda} ({hora}). Tu promo «{promo}» ya está separada: {precio} 👊',
+            '¡Hola {nombre}! Tu turno en {tienda} es hoy a las {hora}, con la promo «{promo}» a {precio}. Si vas a llegar tarde, avísame por aquí.',
+        ],
+    ];
+
     private const LABELS = [self::CONFIRMED => 'confirmación de la cita', self::REMINDER => 'recordatorio 30 min antes'];
 
     /** @var array<int, ?BarberWhatsappLink> */
@@ -202,6 +216,11 @@ class LinkedWhatsapp
         $values = $this->templates->values($appointment->contact, appointment: $appointment);
         $values['nombre'] = $values['nombre'] ?: 'hola';
         $variants = self::TEXTS[$kind];
+        if ($appointment->promo_applied) {
+            $variants = self::PROMO_TEXTS[$kind];
+            $values['promo'] = trim((string) $appointment->promotion?->title) ?: 'del mes';
+            $values['precio'] = 'S/ ' . rtrim(rtrim(number_format((float) $appointment->price, 2, '.', ''), '0'), '.');
+        }
         $text = $variants[crc32($appointment->id . $kind) % count($variants)];
 
         return strtr($text, collect($values)->mapWithKeys(fn ($v, $k) => ['{' . $k . '}' => $v])->all());
