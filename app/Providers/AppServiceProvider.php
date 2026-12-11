@@ -31,6 +31,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Barbershop booking: each action has its own counter. With plain "throttle:10,1" every route shares one
+        // counter per customer, so browsing days and times used up the booking's limit ("Too Many Attempts").
+        foreach (['booking-browse' => 240, 'booking-book' => 10, 'booking-pay' => 6, 'booking-review' => 6, 'booking-club' => 6] as $name => $perMinute) {
+            \Illuminate\Support\Facades\RateLimiter::for($name, fn (\Illuminate\Http\Request $request) => \Illuminate\Cache\RateLimiting\Limit::perMinute($perMinute)
+                ->by(($request->user()?->getAuthIdentifier() ?? $request->ip()) . '|' . ($request->route('slug') ?? $request->getHost())));
+        }
+
         // Whoever signs in with an e-mail the owner invited to a team is linked to that business.
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, function ($event) {
             try {

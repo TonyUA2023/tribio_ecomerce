@@ -1058,7 +1058,7 @@
             open: false, step: 1, sel: null, usePromo: false, date: null, time: null,
             customer: @json($customer),
             name: '', phone: '', acceptPrivacy: false, acceptWa: false, acceptPromos: false,
-            saving: false, error: '', loading: false, slotList: [], dayCounts: {}, booked: null,
+            saving: false, error: '', loading: false, slotList: [], dayCounts: {}, dayTimes: {}, daysOf: null, daysAt: 0, daysReq: null, booked: null,
             payment: { mercadopago: false, manual: [] }, payWith: null, operation: '', payState: null, holdLeft: '', copied: false, now: Date.now(),
             services, promo, days: [], left: { d: null, h: null, m: null },
             club: @json($club), clubError: '', stars: 0, comment: '', reviewDone: false, reviewError: '',
@@ -1101,7 +1101,7 @@
                 this.sel = id; this.usePromo = withPromo && id === promo.service;
                 this.step = id ? 2 : 1; this.time = null;
                 this.open = true;
-                if (id) this.loadDays();
+                if (id) this.loadDays();   // the "sel" watcher shares this same request
             },
             service() { return this.services.find(s => s.id === this.sel); },
             priceOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service) ? promo.price : s.price; },
@@ -1109,14 +1109,30 @@
 
             // ── Disponibilidad: en vivo desde la agenda real; en modo muestra, calculada con el horario de ejemplo ──
             dayOpen(d) { return live ? (this.dayCounts[d.key] ?? 0) > 0 : !!sampleHours[d.day]; },
-            async loadDays() {
+            // One request brings the 14 days with their free times (cached for a minute per service): it starts as
+            // soon as the service is chosen and changing day needs no other request.
+            async loadDays(force = false) {
                 if (!this.sel) return;
                 if (!live) { this.pickDay(); return; }
-                this.loading = true;
-                try {
-                    const data = await getJson(`${urls.days}?servicio=${this.sel}`);
+                const sel = this.sel;
+                const fresh = this.daysOf === sel && Date.now() - this.daysAt < 60000;
+                if (!force && (fresh || (this.daysOf === sel && this.daysReq))) {
+                    if (this.daysReq) await this.daysReq;
+                    if (this.sel === sel) this.pickDay();
+                    return;
+                }
+                this.daysOf = sel; this.daysAt = Date.now(); this.loading = true;
+                const req = this.daysReq = getJson(`${urls.days}?servicio=${sel}`).then(data => {
+                    if (this.daysOf !== sel) return;
                     this.dayCounts = Object.fromEntries(data.days.map(d => [d.date, d.slots]));
-                } catch (e) { this.error = 'No pudimos cargar los horarios. Revisa tu conexión.'; }
+                    this.dayTimes = Object.fromEntries(data.days.map(d => [d.date, d.times ?? null]));
+                }).catch(() => {
+                    if (this.daysOf !== sel) return;
+                    this.daysOf = null; this.error = 'No pudimos cargar los horarios. Revisa tu conexión.';
+                });
+                await req;
+                if (this.daysReq === req) this.daysReq = null;
+                if (this.sel !== sel) return;
                 this.loading = false;
                 this.pickDay();
             },
@@ -1128,6 +1144,7 @@
                 this.slotList = [];
                 if (!this.sel || !this.date) return;
                 if (!live) { this.slotList = this.sampleSlots(); return; }
+                if (this.daysOf === this.sel && Array.isArray(this.dayTimes[this.date])) { this.slotList = this.dayTimes[this.date]; return; }
                 this.loading = true;
                 try {
                     const data = await getJson(`${urls.slots}?servicio=${this.sel}&fecha=${this.date}`);
@@ -1216,7 +1233,7 @@
                     if (res.status === 409) { this.customer = { ...this.customer, profile_complete: false }; return; }
                     if (!res.ok) {
                         this.error = data.message || 'No pudimos reservar. Intenta de nuevo.';
-                        if (data.code === 'slot') { this.time = null; this.step = 2; await this.loadDays(); }
+                        if (data.code === 'slot') { this.time = null; this.step = 2; await this.loadDays(true); }
                         return;
                     }
                     this.showBooked(data);

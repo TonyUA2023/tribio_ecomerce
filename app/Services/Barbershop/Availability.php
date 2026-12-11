@@ -46,7 +46,7 @@ class Availability
      *
      * @return list<array{0: CarbonImmutable, 1: CarbonImmutable}>
      */
-    public function windows(Store $store, CarbonImmutable $day): array
+    public function windows(Store $store, CarbonImmutable $day, ?Collection $blocks = null): array
     {
         $day = $day->setTimezone(self::tz())->startOfDay();
         $windows = [];
@@ -58,7 +58,8 @@ class Availability
             }
         }
 
-        $blocks = $this->blocksAround($store, $day);
+        // Blocks may cover more days (days() loads them once for the whole range): occurrenceOn() picks this day's.
+        $blocks ??= $this->blocksAround($store, $day);
         foreach ($blocks->where('kind', BarberTimeBlock::KIND_OPEN) as $block) {
             if ($range = $block->occurrenceOn($day)) {
                 $windows[] = $range;
@@ -84,6 +85,17 @@ class Availability
     public function slots(Store $store, BarberService $service, CarbonImmutable $day, bool $online = true, ?int $ignoreAppointmentId = null): array
     {
         $day = $day->setTimezone(self::tz())->startOfDay();
+
+        return $this->daySlots($store, $service, $day, $online, fn () => $this->occupying($store, $day, $ignoreAppointmentId), fn () => $this->blocksAround($store, $day));
+    }
+
+    /**
+     * @param  \Closure(): Collection  $booked  the day's appointments, only loaded when the day is bookable at all
+     * @param  \Closure(): Collection  $blocks  time blocks covering the day
+     * @return list<string>
+     */
+    private function daySlots(Store $store, BarberService $service, CarbonImmutable $day, bool $online, \Closure $booked, \Closure $blocks): array
+    {
         $now = self::now();
         if ($online && ($day > $now->startOfDay()->addDays($store->bookingSetting('max_days_ahead')) || $day < $now->startOfDay())) {
             return [];
@@ -92,11 +104,15 @@ class Availability
         $step = max(5, $store->bookingSetting('slot_minutes'));
         $duration = max(5, (int) $service->duration_minutes);
         $earliest = $online ? $now->addMinutes($store->bookingSetting('min_notice_minutes')) : $now->subYears(10);
-        $booked = $this->occupying($store, $day, $ignoreAppointmentId);
+        $windows = $this->windows($store, $day, $blocks());
+        if (!$windows) {
+            return [];
+        }
+        $booked = $booked();
         $capacity = max(1, $store->bookingSetting('capacity'));
 
         $slots = [];
-        foreach ($this->windows($store, $day) as [$open, $close]) {
+        foreach ($windows as [$open, $close]) {
             for ($start = $open; $start->addMinutes($duration) <= $close; $start = $start->addMinutes($step)) {
                 $end = $start->addMinutes($duration);
                 if ($start < $earliest || $this->busiest($booked, $start, $end) >= $capacity) {
@@ -119,18 +135,32 @@ class Availability
     }
 
     /**
-     * The next $count days with how many start times each has, for the day picker.
+     * The next $count days with their free start times, for the day picker: one answer for the whole
+     * picker, so changing day needs no other request. Appointments and time blocks are read once for
+     * the whole range (two queries instead of two per day).
      *
-     * @return list<array{date: string, slots: int}>
+     * @return list<array{date: string, slots: int, times: list<string>}>
      */
     public function days(Store $store, BarberService $service, int $count = 14): array
     {
         $today = self::now()->startOfDay();
-        $count = min($count, $store->bookingSetting('max_days_ahead') + 1);
+        $count = max(0, min($count, $store->bookingSetting('max_days_ahead') + 1));
+        if ($count === 0) {
+            return [];
+        }
+        $store->loadMissing('barberHours');
+        $last = $today->addDays($count - 1);
+        $booked = $this->occupyingBetween($store, $today, $last, null);
+        $blocks = $this->blocksBetween($store, $today, $last);
+
         $days = [];
         for ($i = 0; $i < $count; $i++) {
             $day = $today->addDays($i);
-            $days[] = ['date' => $day->format('Y-m-d'), 'slots' => count($this->slots($store, $service, $day))];
+            $from = $day->subHours(12);
+            $to = $day->addDay()->addHours(12);
+            $times = $this->daySlots($store, $service, $day, true,
+                fn () => $booked->filter(fn (array $a) => $a[0] < $to && $a[1] > $from)->values(), fn () => $blocks);
+            $days[] = ['date' => $day->format('Y-m-d'), 'slots' => count($times), 'times' => $times];
         }
 
         return $days;
@@ -139,10 +169,16 @@ class Availability
     /** Appointments taking up time that day (a little wider, for services crossing midnight). */
     private function occupying(Store $store, CarbonImmutable $day, ?int $ignoreId): Collection
     {
+        return $this->occupyingBetween($store, $day, $day, $ignoreId);
+    }
+
+    /** Appointments taking up time from the first day to the last (inclusive), with the same margin. */
+    private function occupyingBetween(Store $store, CarbonImmutable $first, CarbonImmutable $last, ?int $ignoreId): Collection
+    {
         return Appointment::where('store_id', $store->id)
             ->occupying()
-            ->where('starts_at', '<', $day->addDay()->addHours(12)->setTimezone(config('app.timezone')))
-            ->where('ends_at', '>', $day->subHours(12)->setTimezone(config('app.timezone')))
+            ->where('starts_at', '<', $last->addDay()->addHours(12)->setTimezone(config('app.timezone')))
+            ->where('ends_at', '>', $first->subHours(12)->setTimezone(config('app.timezone')))
             ->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))
             ->get(['id', 'starts_at', 'ends_at'])
             ->map(fn (Appointment $a) => [
@@ -169,8 +205,14 @@ class Availability
 
     private function blocksAround(Store $store, CarbonImmutable $day): Collection
     {
-        $from = $day->setTimezone(config('app.timezone'));
-        $to = $day->addDay()->setTimezone(config('app.timezone'));
+        return $this->blocksBetween($store, $day, $day);
+    }
+
+    /** Time blocks that can touch any day from $first to $last (inclusive). */
+    private function blocksBetween(Store $store, CarbonImmutable $first, CarbonImmutable $last): Collection
+    {
+        $from = $first->setTimezone(config('app.timezone'));
+        $to = $last->addDay()->setTimezone(config('app.timezone'));
 
         return BarberTimeBlock::where('store_id', $store->id)
             ->whereNull('staff_user_id')
