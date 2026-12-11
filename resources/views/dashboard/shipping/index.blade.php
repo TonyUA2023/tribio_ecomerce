@@ -1,7 +1,7 @@
 @extends('layouts.dashboard')
 
-@section('title', 'Zonas de Envío')
-@section('page_title', '🚚 Costos de Envío Internacional')
+@section('title', 'Zonas de envío')
+@section('page_title', 'Zonas de envío')
 
 @section('content')
 <div class="w-full max-w-[1600px] mx-auto space-y-6">
@@ -12,6 +12,96 @@
         </div>
     @endif
 
+
+    @if($errors->any())
+        <div class="settings-errors" role="alert">@foreach($errors->all() as $e)<p>• {{ $e }}</p>@endforeach</div>
+    @endif
+
+    {{-- Reglas generales (antes en Mi tienda): una sola tarifa por país, express, envío gratis y descuento por volumen. --}}
+    @php
+        $supported = \App\Helpers\CurrencyHelper::supportedCountries();
+        $countryCostsSaved = is_array($store->country_shipping_costs) ? $store->country_shipping_costs : [];
+        $toggle = fn (string $model) => "<span class=\"settings-switch\" :class=\"{ 'is-on': $model }\" aria-hidden=\"true\"><span></span></span>";
+    @endphp
+    <form method="POST" action="{{ route('dashboard.shipping.settings') }}" class="glass-card settings-card" x-data="{
+        countries: {{ json_encode(old('enabled_countries', $store->getEnabledCountriesList() ?? ['PE'])) }},
+        on(code) { return code === 'PE' || this.countries.includes(code); },
+        flip(code) { if (code === 'PE') return; const i = this.countries.indexOf(code); i > -1 ? this.countries.splice(i, 1) : this.countries.push(code); },
+        express: {{ old('is_express_shipping_enabled', $store->is_express_shipping_enabled) ? 'true' : 'false' }},
+        free: {{ old('free_shipping_enabled', $store->free_shipping_min_quantity || $store->free_shipping_min_amount) ? 'true' : 'false' }},
+        bulk: {{ old('bulk_discount_enabled', (bool) $store->bulk_discount_min_quantity) ? 'true' : 'false' }},
+    }">
+        @csrf
+        <header class="settings-head">
+            <h2>Dónde vendes y cuánto cobras</h2>
+            <p>Marca los países y, si quieres, una tarifa única para cada uno. Vacío = se usan las zonas de abajo.</p>
+        </header>
+
+        <div class="ship-countries">
+            @foreach($supported as $code => $country)
+                <div class="ship-country" :class="{ 'is-on': on('{{ $code }}') }">
+                    <button type="button" @click="flip('{{ $code }}')" :aria-pressed="on('{{ $code }}')" @if($code === 'PE') disabled title="Tu país base" @endif>
+                        <span class="text-xl">{{ $country['flag'] }}</span>
+                        <span class="ship-country-name">{{ $country['name'] }}<small>{{ $country['currency'] }}</small></span>
+                    </button>
+                    <template x-if="on('{{ $code }}')"><input type="hidden" name="enabled_countries[]" value="{{ $code }}"></template>
+                    <label class="ship-cost" x-show="on('{{ $code }}')" x-cloak>
+                        <span>{{ $country['symbol'] }}</span>
+                        @if($code === 'PE')
+                            <input type="number" step="0.01" min="0" name="national_shipping_cost" value="{{ old('national_shipping_cost', $store->national_shipping_cost) }}" placeholder="Tarifa" aria-label="Tarifa única para todo el Perú">
+                        @else
+                            <input type="number" step="0.01" min="0" name="country_shipping_costs[{{ $code }}]" value="{{ old('country_shipping_costs.' . $code, $countryCostsSaved[$code] ?? '') }}" placeholder="Tarifa" aria-label="Tarifa única para {{ $country['name'] }}">
+                        @endif
+                    </label>
+                </div>
+            @endforeach
+        </div>
+
+        <div class="settings-options">
+            <div>
+                <label class="settings-toggle">
+                    <input type="checkbox" name="is_express_shipping_enabled" value="1" class="sr-only" x-model="express">
+                    {!! $toggle('express') !!}
+                    <span><strong>Envío express</strong><small>El cliente puede pagar más para recibirlo antes.</small></span>
+                </label>
+                <div x-show="express" x-cloak class="settings-sub settings-sub--row">
+                    <label class="input-label" for="sh-express">Costo (S/)</label>
+                    <input id="sh-express" type="number" step="0.01" min="0" name="express_shipping_cost" class="input-field !w-32" value="{{ old('express_shipping_cost', $store->express_shipping_cost ?? '0.00') }}">
+                </div>
+            </div>
+            <div>
+                <label class="settings-toggle">
+                    <input type="checkbox" name="free_shipping_enabled" value="1" class="sr-only" x-model="free">
+                    {!! $toggle('free') !!}
+                    <span><strong>Envío gratis</strong><small>Desde cierta cantidad de productos o monto (lo que se cumpla primero).</small></span>
+                </label>
+                <div x-show="free" x-cloak class="settings-sub settings-sub--row">
+                    <label class="input-label" for="sh-free-q">Desde</label>
+                    <input id="sh-free-q" type="number" step="1" min="1" name="free_shipping_min_quantity" class="input-field !w-24" value="{{ old('free_shipping_min_quantity', $store->free_shipping_min_quantity) }}" placeholder="3"><span class="text-white/60 text-sm">productos</span>
+                    <span class="text-white/40 text-sm">o</span>
+                    <span class="text-white/60 text-sm">S/</span><input type="number" step="0.01" min="0" name="free_shipping_min_amount" class="input-field !w-28" value="{{ old('free_shipping_min_amount', $store->free_shipping_min_amount) }}" placeholder="100" aria-label="Monto mínimo">
+                </div>
+            </div>
+            <div>
+                <label class="settings-toggle">
+                    <input type="checkbox" name="bulk_discount_enabled" value="1" class="sr-only" x-model="bulk">
+                    {!! $toggle('bulk') !!}
+                    <span><strong>Descuento por volumen</strong><small>Rebaja automática cuando llevan muchos productos.</small></span>
+                </label>
+                <div x-show="bulk" x-cloak class="settings-sub settings-sub--row">
+                    <label class="input-label" for="sh-bulk-q">Desde</label>
+                    <input id="sh-bulk-q" type="number" step="1" min="1" name="bulk_discount_min_quantity" class="input-field !w-24" value="{{ old('bulk_discount_min_quantity', $store->bulk_discount_min_quantity) }}" placeholder="10"><span class="text-white/60 text-sm">productos,</span>
+                    <input type="number" step="0.01" min="0" name="bulk_discount_value" class="input-field !w-24" value="{{ old('bulk_discount_value', $store->bulk_discount_value) }}" placeholder="10" aria-label="Valor del descuento">
+                    <select name="bulk_discount_type" class="input-field !w-auto" aria-label="Tipo de descuento">
+                        <option value="percentage" @selected(old('bulk_discount_type', $store->bulk_discount_type) !== 'fixed')>% menos</option>
+                        <option value="fixed" @selected(old('bulk_discount_type', $store->bulk_discount_type) === 'fixed')>S/ menos</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="settings-actions"><button type="submit" class="btn-primary">Guardar</button></div>
+    </form>
 
     @php
         $peStates = app(\App\Services\Geo\GeoCatalog::class)->states('PE');
@@ -138,7 +228,7 @@
                                 <td class="px-6 py-4 font-bold text-white">
                                     {{ $rate->country_code === 'ALL' ? '🌎 Resto del Mundo' : (app(\App\Services\Geo\GeoCatalog::class)->countryName($rate->country_code) ?? $rate->country_code) }}
                                     @if($isShadowed)
-                                        <span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[10px] font-semibold align-middle" title="Mi Tienda tiene un valor para este país, así que esa tarifa se usa en vez de esta.">⚠️ Sobrescrita por Mi Tienda</span>
+                                        <span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[10px] font-semibold align-middle" title="Arriba tienes una tarifa única para este país: esa se usa en vez de esta.">⚠️ Reemplazada por la tarifa única</span>
                                     @endif
                                 </td>
                                 <td class="px-6 py-4">

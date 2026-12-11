@@ -9,14 +9,20 @@
         $dashboardStore = Auth::user()->currentStore();
         $dashboardStores = app(\App\Services\Team\TeamAccess::class)->workspaces(Auth::user())->pluck('store');
         $dashboardManages = !$dashboardStore || app(\App\Services\Team\TeamAccess::class)->manages(Auth::user(), $dashboardStore);
-        $dashboardCanSearch = !$dashboardStore || app(\App\Services\Team\TeamAccess::class)->allows(Auth::user(), $dashboardStore, 'dashboard.productos.index');
+        $dashboardCanSearch = !$dashboardStore || (app(\App\Services\Team\TeamAccess::class)->allows(Auth::user(), $dashboardStore, 'dashboard.productos.index') && $dashboardStore->sellsProducts());
+        // Barbershops get their own look (dark and brass), so the barber feels at home in their panel.
+        $barberTheme = $dashboardStore && $dashboardStore->isBarbershop();
     @endphp
     <link rel="icon" href="{{ $dashboardStore && $dashboardStore->logo_path ? $dashboardStore->logo_url : asset('favicon.ico') }}">
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-    @vite(['resources/css/app.css', 'resources/css/dashboard.css', 'resources/js/app.js'])
+    @if($barberTheme)
+    <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
+    @endif
+    @vite(array_values(array_filter(['resources/css/app.css', 'resources/css/dashboard.css', $barberTheme ? 'resources/css/barber-dashboard.css' : null, 'resources/js/app.js'])))
     @stack('head')
 </head>
-<body class="dashboard-body dashboard-workspace font-outfit antialiased">
+<body class="dashboard-body dashboard-workspace font-outfit antialiased {{ $barberTheme ? 'barber-theme' : '' }}">
 <div class="dash-shell" x-data="{
     mobileOpen: false, collapsed: false, desktop: window.matchMedia('(min-width: 1024px)').matches,
     closeMenu() { this.mobileOpen = false; this.$nextTick(() => this.$refs.menuToggle.focus()); },
@@ -140,7 +146,7 @@
         </header>
         <main id="dashboard-content" class="dash-content" tabindex="-1">
             @unless(View::hasSection('compact'))
-            <div class="dash-page-heading"><div><p>Mi espacio / @yield('title', 'Dashboard')</p><h1>@yield('page_title', 'Dashboard')</h1></div><span class="dash-date">{{ now()->locale('es')->translatedFormat('d M, Y') }}</span></div>
+            <div class="dash-page-heading"><div><p>{{ $barberTheme ? $dashboardStore->name : 'Mi espacio' }} / @yield('title', 'Dashboard')</p><h1>@yield('page_title', 'Dashboard')</h1></div><span class="dash-date">{{ now()->locale('es')->translatedFormat('d M, Y') }}</span></div>
             @endunless
             @foreach(['success' => 'status', 'info' => 'status', 'error' => 'alert'] as $messageType => $messageRole)
                 @if(session($messageType))

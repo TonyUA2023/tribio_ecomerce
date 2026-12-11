@@ -97,6 +97,10 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
     // Configuración de la tienda
     Route::get('/tienda/configuracion', [StoreSettingsController::class, 'edit'])->name('store.edit');
     Route::post('/tienda/configuracion', [StoreSettingsController::class, 'update'])->name('store.update');
+    Route::get('/tienda/contacto', [StoreSettingsController::class, 'contact'])->name('store.contact');
+    Route::post('/tienda/contacto', [StoreSettingsController::class, 'updateContact'])->name('store.contact.update');
+    Route::get('/tienda/avanzado', [StoreSettingsController::class, 'advanced'])->name('store.advanced');
+    Route::post('/tienda/avanzado', [StoreSettingsController::class, 'updateAdvanced'])->name('store.advanced.update');
     Route::post('/tienda/logo', [StoreSettingsController::class, 'uploadLogo'])->name('store.logo');
     Route::post('/tienda/logo/paleta', [StoreSettingsController::class, 'refreshLogoPalette'])->name('store.logo.palette');
     Route::post('/tienda/portada', [StoreSettingsController::class, 'uploadCover'])->name('store.cover');
@@ -128,6 +132,7 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
     // Shipping
     Route::get('/tienda/envios', [\App\Http\Controllers\Dashboard\ShippingController::class, 'index'])->name('shipping.index');
     Route::post('/tienda/envios', [\App\Http\Controllers\Dashboard\ShippingController::class, 'store'])->name('shipping.store');
+    Route::post('/tienda/envios/reglas', [\App\Http\Controllers\Dashboard\ShippingController::class, 'updateSettings'])->name('shipping.settings');
     Route::delete('/tienda/envios/{shipping}', [\App\Http\Controllers\Dashboard\ShippingController::class, 'destroy'])->name('shipping.destroy');
 
     // Pasarela de pago
@@ -458,14 +463,14 @@ Route::domain('{custom_domain}')
         Route::get('/feed/facebook.xml', [\App\Http\Controllers\MarketingFeedController::class, 'meta'])->middleware('throttle:30,1');
         Route::get('/feed/google.xml', [\App\Http\Controllers\MarketingFeedController::class, 'google'])->middleware('throttle:30,1');
         // Barberías: reservas en línea.
-        Route::get('/reservas/dias', [\App\Http\Controllers\BarberBookingController::class, 'days'])->middleware('throttle:60,1');
-        Route::get('/reservas/horarios', [\App\Http\Controllers\BarberBookingController::class, 'slots'])->middleware('throttle:120,1');
-        Route::post('/reservas', [\App\Http\Controllers\BarberBookingController::class, 'store'])->middleware('throttle:10,1');
-        Route::get('/reservas/{cita}', [\App\Http\Controllers\BarberBookingController::class, 'show'])->whereNumber('cita')->middleware('throttle:60,1');
-        Route::post('/reservas/{cita}/pagar', [\App\Http\Controllers\BarberBookingController::class, 'pay'])->whereNumber('cita')->middleware('throttle:6,1');
-        Route::post('/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->whereNumber('cita')->middleware('throttle:6,1');
-        Route::post('/reservas/{cita}/resena', [\App\Http\Controllers\BarberBookingController::class, 'review'])->whereNumber('cita')->middleware('throttle:6,1');
-        Route::post('/club', [\App\Http\Controllers\BarberBookingController::class, 'joinClub'])->middleware('throttle:6,1');
+        Route::get('/reservas/dias', [\App\Http\Controllers\BarberBookingController::class, 'days'])->middleware('throttle:booking-browse');
+        Route::get('/reservas/horarios', [\App\Http\Controllers\BarberBookingController::class, 'slots'])->middleware('throttle:booking-browse');
+        Route::post('/reservas', [\App\Http\Controllers\BarberBookingController::class, 'store'])->middleware('throttle:booking-book');
+        Route::get('/reservas/{cita}', [\App\Http\Controllers\BarberBookingController::class, 'show'])->whereNumber('cita')->middleware('throttle:booking-browse');
+        Route::post('/reservas/{cita}/pagar', [\App\Http\Controllers\BarberBookingController::class, 'pay'])->whereNumber('cita')->middleware('throttle:booking-pay');
+        Route::post('/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->whereNumber('cita')->middleware('throttle:booking-pay');
+        Route::post('/reservas/{cita}/resena', [\App\Http\Controllers\BarberBookingController::class, 'review'])->whereNumber('cita')->middleware('throttle:booking-review');
+        Route::post('/club', [\App\Http\Controllers\BarberBookingController::class, 'joinClub'])->middleware('throttle:booking-club');
     });
 
 // ────────── TIENDAS PÚBLICAS ESTÁNDAR ──────────
@@ -493,15 +498,15 @@ Route::prefix('tienda')->name('store.')->middleware('storefront')->group(functio
     Route::post('/{slug}/pedido/{order}/saldo/pagar', [\App\Http\Controllers\BalancePaymentController::class, 'start'])->name('balance.start')->middleware(['signed', 'throttle:6,1']);
     Route::get('/{slug}/saldo/retorno/{reference}/{token}', [\App\Http\Controllers\BalancePaymentController::class, 'return'])->name('balance.return');
     // Barberías: días y horas libres de un servicio, y tomar un turno (Tribio Pass completo).
-    Route::get('/{slug}/reservas/dias', [\App\Http\Controllers\BarberBookingController::class, 'days'])->name('booking.days')->middleware('throttle:60,1');
-    Route::get('/{slug}/reservas/horarios', [\App\Http\Controllers\BarberBookingController::class, 'slots'])->name('booking.slots')->middleware('throttle:120,1');
-    Route::post('/{slug}/reservas', [\App\Http\Controllers\BarberBookingController::class, 'store'])->name('booking.store')->middleware('throttle:10,1');
+    Route::get('/{slug}/reservas/dias', [\App\Http\Controllers\BarberBookingController::class, 'days'])->name('booking.days')->middleware('throttle:booking-browse');
+    Route::get('/{slug}/reservas/horarios', [\App\Http\Controllers\BarberBookingController::class, 'slots'])->name('booking.slots')->middleware('throttle:booking-browse');
+    Route::post('/{slug}/reservas', [\App\Http\Controllers\BarberBookingController::class, 'store'])->name('booking.store')->middleware('throttle:booking-book');
     // Anticipo de la cita: Mercado Pago (verificado con su API) o Yape/Plin informado por el cliente.
-    Route::get('/{slug}/reservas/{cita}', [\App\Http\Controllers\BarberBookingController::class, 'show'])->name('booking.show')->whereNumber('cita')->middleware('throttle:60,1');
-    Route::post('/{slug}/reservas/{cita}/pagar', [\App\Http\Controllers\BarberBookingController::class, 'pay'])->name('booking.pay')->whereNumber('cita')->middleware('throttle:6,1');
-    Route::post('/{slug}/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->name('booking.report')->whereNumber('cita')->middleware('throttle:6,1');
-    Route::post('/{slug}/reservas/{cita}/resena', [\App\Http\Controllers\BarberBookingController::class, 'review'])->name('booking.review')->whereNumber('cita')->middleware('throttle:6,1');
-    Route::post('/{slug}/club', [\App\Http\Controllers\BarberBookingController::class, 'joinClub'])->name('booking.club')->middleware('throttle:6,1');
+    Route::get('/{slug}/reservas/{cita}', [\App\Http\Controllers\BarberBookingController::class, 'show'])->name('booking.show')->whereNumber('cita')->middleware('throttle:booking-browse');
+    Route::post('/{slug}/reservas/{cita}/pagar', [\App\Http\Controllers\BarberBookingController::class, 'pay'])->name('booking.pay')->whereNumber('cita')->middleware('throttle:booking-pay');
+    Route::post('/{slug}/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->name('booking.report')->whereNumber('cita')->middleware('throttle:booking-pay');
+    Route::post('/{slug}/reservas/{cita}/resena', [\App\Http\Controllers\BarberBookingController::class, 'review'])->name('booking.review')->whereNumber('cita')->middleware('throttle:booking-review');
+    Route::post('/{slug}/club', [\App\Http\Controllers\BarberBookingController::class, 'joinClub'])->name('booking.club')->middleware('throttle:booking-club');
     Route::get('/{slug}/reservas/pago/{reference}/{token}', [\App\Http\Controllers\BarberBookingController::class, 'paymentReturn'])->name('booking.return');
 });
 

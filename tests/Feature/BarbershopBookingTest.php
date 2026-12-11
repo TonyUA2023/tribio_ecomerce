@@ -195,6 +195,52 @@ class BarbershopBookingTest extends TestCase
         $this->getJson("$base/horarios?servicio={$this->cut->id}&fecha=2026-12-15")->assertJsonCount(19, 'slots');
     }
 
+    public function test_the_day_picker_brings_every_days_times_in_one_answer_and_few_queries(): void
+    {
+        $tz = config('app.timezone');
+        $this->store->barberTimeBlocks()->create([
+            'kind' => 'closed', 'weekly' => true,
+            'starts_at' => Availability::at('2026-12-15', '13:00')->setTimezone($tz), 'ends_at' => Availability::at('2026-12-15', '15:00')->setTimezone($tz),
+        ]);
+        $this->store->barberTimeBlocks()->create([
+            'kind' => 'open',
+            'starts_at' => Availability::at('2026-12-20', '10:00')->setTimezone($tz), 'ends_at' => Availability::at('2026-12-20', '12:00')->setTimezone($tz),
+        ]);
+        app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-16', '16:00', $this->customer());
+
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+        $days = $this->getJson(route('store.show', $this->store->slug) . "/reservas/dias?servicio={$this->cut->id}")->assertOk()->json('days');
+        $queries = count(\Illuminate\Support\Facades\DB::getQueryLog());
+        $this->assertLessThan(15, $queries, 'appointments and time blocks are read once for the 14 days, not once per day');
+
+        $this->assertCount(14, $days);
+        foreach ($days as $day) {
+            $this->assertSame($this->slots($day['date']), $day['times'], "same times as the single-day lookup on {$day['date']}");
+            $this->assertSame(count($day['times']), $day['slots']);
+        }
+        $byDate = array_column($days, 'times', 'date');
+        $this->assertNotContains('16:00', $byDate['2026-12-16']);
+        $this->assertNotContains('13:00', $byDate['2026-12-22'], 'the weekly block repeats');
+        $this->assertSame(['10:00', '10:30', '11:00', '11:30'], $byDate['2026-12-20']);
+    }
+
+    public function test_looking_at_times_never_uses_up_the_booking_limit(): void
+    {
+        $base = route('store.show', $this->store->slug) . '/reservas';
+        $customer = $this->customer();
+        for ($i = 0; $i < 25; $i++) {
+            $this->actingAs($customer)->getJson("$base/horarios?servicio={$this->cut->id}&fecha=2026-12-15")->assertOk();
+        }
+        $this->actingAs($customer)->getJson("$base/dias?servicio={$this->cut->id}")->assertOk();
+        $this->actingAs($customer)->postJson($base, ['servicio' => $this->cut->id, 'fecha' => '2026-12-15', 'hora' => '16:00'])->assertCreated();
+
+        // Booking itself keeps its own limit.
+        for ($i = 0; $i < 9; $i++) {
+            $this->actingAs($customer)->postJson($base, ['servicio' => $this->cut->id, 'fecha' => '2026-12-15', 'hora' => '16:00'])->assertStatus(422);
+        }
+        $this->actingAs($customer)->postJson($base, ['servicio' => $this->cut->id, 'fecha' => '2026-12-15', 'hora' => '16:00'])->assertStatus(429);
+    }
+
     public function test_hidden_services_and_other_kinds_of_store_cannot_be_booked(): void
     {
         $base = route('store.show', $this->store->slug) . '/reservas';

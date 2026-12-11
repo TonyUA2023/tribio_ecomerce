@@ -84,11 +84,11 @@ class BusinessProfileTest extends TestCase
         [$owner] = $this->ownerWithStore('textileria');
 
         $this->actingAs($owner)->get(route('dashboard.store.edit'))->assertOk()
-            ->assertSee('🧵 Textilería y confección')->assertSee('👗 Tienda de ropa')->assertSee('👟 Tienda de zapatillas')
-            ->assertSee('Recomendado para Textilería y confección');
+            ->assertSee('🧵 Textilería y confección')->assertSee('👗 Tienda de ropa')->assertSee('👟 Tienda de zapatillas');
+        $this->get(route('dashboard.store.advanced'))->assertOk()->assertSee('Recomendado para Textilería y confección');
 
         [$shoeOwner] = $this->ownerWithStore('calzado');
-        $this->actingAs($shoeOwner)->get(route('dashboard.store.edit'))->assertOk()->assertDontSee('Recomendado para');
+        $this->actingAs($shoeOwner)->get(route('dashboard.store.advanced'))->assertOk()->assertSee('Ventas por encargo')->assertDontSee('Recomendado para');
     }
 
     public function test_product_forms_suggest_the_sizes_of_the_rubro(): void

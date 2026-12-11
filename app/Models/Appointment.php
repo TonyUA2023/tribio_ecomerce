@@ -93,6 +93,12 @@ class Appointment extends Model
         return $this->belongsTo(Contact::class);
     }
 
+    /** The promotion it was booked with (null when booked at the regular price, or the promo was deleted). */
+    public function promotion(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(BarberPromotion::class, 'barber_promotion_id');
+    }
+
     /**
      * Appointments that take up their time slot: confirmed or in progress, plus unpaid ones whose
      * hold has not run out yet. Completed ones count too, so a slot never reopens after the fact.

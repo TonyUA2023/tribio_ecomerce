@@ -122,6 +122,9 @@
         'profile_complete' => $authUser->hasCompleteProfile(),
     ] : null;
     $googleReady = filled(config('services.google.client_id'));
+    // The owner (or their team) looking at a page still in example mode gets told why, and what to do.
+    $ownerPreview = !$live && $store->exists && $store->isBarbershop() && $authUser
+        && app(\App\Services\Team\TeamAccess::class)->manages($authUser, $store);
 
     // Club y reseñas: reales en vivo; en modo muestra, la tarjeta de ejemplo y sin reseñas.
     $club = $live ? app(\App\Services\Barbershop\Club::class)->publicCard($store, $customer ? $authUser : null)
@@ -235,6 +238,17 @@
             .chips { justify-content: center; }
             /* En celular ya están el botón del header y la barra fija inferior: sin botones duplicados en la portada. */
             .hero-ctas { display: none; }
+        }
+        /* Celular: portada mínima (nombre, frase y si está abierto) para que los servicios se vean de inmediato.
+           El logo ya está en el header; la descripción y los demás chips sobran aquí. */
+        @media (max-width: 640px) {
+            .hero { padding: 22px 0 78px; }
+            .hero-art, .hero .intro, .chip:not(:first-child) { display: none; }
+            .hero .kicker { font-size: 11px; }
+            .hero h1 { font-size: clamp(50px, 15vw, 68px); }
+            .hero h1 .slab { margin-top: 2px; }
+            .hero .tagline { font-size: 16px; margin: 10px 0 0; }
+            .chips { margin-top: 14px; }
         }
 
         /* Promo banner (bajo la portada) */
@@ -478,6 +492,12 @@
     </style>
 </head>
 <body x-data="barberPage()" x-init="init()" @keydown.escape.window="open = false">
+@if($ownerPreview)
+<div role="status" style="position:sticky;top:0;z-index:60;padding:10px 16px;background:#c9a35b;color:#16120e;font:600 13px/1.4 system-ui,sans-serif;text-align:center">
+    Tu página está en modo de ejemplo: los servicios y precios que ves no son los tuyos y aún no se puede reservar.
+    <a href="{{ route('dashboard.barberia.servicios.index') }}" style="text-decoration:underline;color:inherit">Agrega tus servicios en el panel</a> y la reserva en línea se activa sola.
+</div>
+@endif
 
 {{-- Íconos reutilizables --}}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -623,17 +643,6 @@
                     </div>
                 </article>
             @endforeach
-        </div>
-    </div>
-</section>
-
-{{-- ═══ Cómo funciona ═══ --}}
-<section class="section" style="padding-top:0">
-    <div class="wrap">
-        <div class="steps">
-            <div class="step reveal"><h4>Elige servicio y hora</h4><p>Ves en tiempo real los turnos libres y escoges el que te acomoda.</p></div>
-            <div class="step reveal"><h4>Asegura tu turno</h4><p>Un pequeño anticipo reserva tu silla. El resto lo pagas al terminar.</p></div>
-            <div class="step reveal"><h4>Llega y luce majestuoso</h4><p>Te confirmamos por WhatsApp y te recordamos cuándo te toca volver.</p></div>
         </div>
     </div>
 </section>
@@ -800,6 +809,17 @@
                     <div class="empty" style="height:100%;display:grid;place-items:center;border:0">La dirección se mostrará aquí en cuanto la registres en tu panel.</div>
                 @endif
             </div>
+        </div>
+    </div>
+</section>
+
+{{-- ═══ Cómo funciona (al final: es informativo) ═══ --}}
+<section class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="steps">
+            <div class="step reveal"><h4>Elige servicio y hora</h4><p>Ves en tiempo real los turnos libres y escoges el que te acomoda.</p></div>
+            <div class="step reveal"><h4>Asegura tu turno</h4><p>Un pequeño anticipo reserva tu silla. El resto lo pagas al terminar.</p></div>
+            <div class="step reveal"><h4>Llega y luce majestuoso</h4><p>Te confirmamos por WhatsApp y te recordamos cuándo te toca volver.</p></div>
         </div>
     </div>
 </section>
@@ -1038,7 +1058,7 @@
             open: false, step: 1, sel: null, usePromo: false, date: null, time: null,
             customer: @json($customer),
             name: '', phone: '', acceptPrivacy: false, acceptWa: false, acceptPromos: false,
-            saving: false, error: '', loading: false, slotList: [], dayCounts: {}, booked: null,
+            saving: false, error: '', loading: false, slotList: [], dayCounts: {}, dayTimes: {}, daysOf: null, daysAt: 0, daysReq: null, booked: null,
             payment: { mercadopago: false, manual: [] }, payWith: null, operation: '', payState: null, holdLeft: '', copied: false, now: Date.now(),
             services, promo, days: [], left: { d: null, h: null, m: null },
             club: @json($club), clubError: '', stars: 0, comment: '', reviewDone: false, reviewError: '',
@@ -1081,7 +1101,7 @@
                 this.sel = id; this.usePromo = withPromo && id === promo.service;
                 this.step = id ? 2 : 1; this.time = null;
                 this.open = true;
-                if (id) this.loadDays();
+                if (id) this.loadDays();   // the "sel" watcher shares this same request
             },
             service() { return this.services.find(s => s.id === this.sel); },
             priceOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service) ? promo.price : s.price; },
@@ -1089,14 +1109,30 @@
 
             // ── Disponibilidad: en vivo desde la agenda real; en modo muestra, calculada con el horario de ejemplo ──
             dayOpen(d) { return live ? (this.dayCounts[d.key] ?? 0) > 0 : !!sampleHours[d.day]; },
-            async loadDays() {
+            // One request brings the 14 days with their free times (cached for a minute per service): it starts as
+            // soon as the service is chosen and changing day needs no other request.
+            async loadDays(force = false) {
                 if (!this.sel) return;
                 if (!live) { this.pickDay(); return; }
-                this.loading = true;
-                try {
-                    const data = await getJson(`${urls.days}?servicio=${this.sel}`);
+                const sel = this.sel;
+                const fresh = this.daysOf === sel && Date.now() - this.daysAt < 60000;
+                if (!force && (fresh || (this.daysOf === sel && this.daysReq))) {
+                    if (this.daysReq) await this.daysReq;
+                    if (this.sel === sel) this.pickDay();
+                    return;
+                }
+                this.daysOf = sel; this.daysAt = Date.now(); this.loading = true;
+                const req = this.daysReq = getJson(`${urls.days}?servicio=${sel}`).then(data => {
+                    if (this.daysOf !== sel) return;
                     this.dayCounts = Object.fromEntries(data.days.map(d => [d.date, d.slots]));
-                } catch (e) { this.error = 'No pudimos cargar los horarios. Revisa tu conexión.'; }
+                    this.dayTimes = Object.fromEntries(data.days.map(d => [d.date, d.times ?? null]));
+                }).catch(() => {
+                    if (this.daysOf !== sel) return;
+                    this.daysOf = null; this.error = 'No pudimos cargar los horarios. Revisa tu conexión.';
+                });
+                await req;
+                if (this.daysReq === req) this.daysReq = null;
+                if (this.sel !== sel) return;
                 this.loading = false;
                 this.pickDay();
             },
@@ -1108,6 +1144,7 @@
                 this.slotList = [];
                 if (!this.sel || !this.date) return;
                 if (!live) { this.slotList = this.sampleSlots(); return; }
+                if (this.daysOf === this.sel && Array.isArray(this.dayTimes[this.date])) { this.slotList = this.dayTimes[this.date]; return; }
                 this.loading = true;
                 try {
                     const data = await getJson(`${urls.slots}?servicio=${this.sel}&fecha=${this.date}`);
@@ -1196,7 +1233,7 @@
                     if (res.status === 409) { this.customer = { ...this.customer, profile_complete: false }; return; }
                     if (!res.ok) {
                         this.error = data.message || 'No pudimos reservar. Intenta de nuevo.';
-                        if (data.code === 'slot') { this.time = null; this.step = 2; await this.loadDays(); }
+                        if (data.code === 'slot') { this.time = null; this.step = 2; await this.loadDays(true); }
                         return;
                     }
                     this.showBooked(data);
@@ -1300,7 +1337,7 @@
                     `• Hora: ${this.fmt(this.time)}`,
                     ...who,
                 ].join('\n');
-                if (!wa) { alert('Pronto podrás reservar en línea. Mientras tanto, acércate a la barbería.'); return; }
+                if (!wa) { this.error = 'Esta barbería aún está preparando sus reservas en línea. Mientras tanto, acércate al local.'; return; }
                 window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
                 this.open = false;
             },

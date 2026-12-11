@@ -17,131 +17,30 @@ class StoreSettingsController extends Controller
         return Auth::user()->currentStore();
     }
 
+    /** Datos del negocio: only the basics (name, link, rubro, tagline, description) plus logo and cover. */
     public function edit()
     {
         $store = $this->getStore();
-        // Stores on a customizable template edit their hero copy in the Plantillas module.
-        $heroManagedByTemplate = app(\App\Services\Storefront\TemplateRegistry::class)->isCustomizable($store?->template_name)
-            && !$store->template_locked;
-        return view('dashboard.store.edit', compact('store', 'heroManagedByTemplate'));
+        return view('dashboard.store.edit', compact('store'));
     }
 
+    /**
+     * Saves only the basic data. Each settings page saves only its own fields, so saving one
+     * page never wipes what was set on another (contact, shipping or advanced options).
+     */
     public function update(Request $request)
     {
         $store = $this->getStore();
 
-        // Sanitizar el dominio antes de la validación
-        if ($request->filled('custom_domain')) {
-            $domain = $request->input('custom_domain');
-            $domain = preg_replace('#^https?://#i', '', $domain);
-            $domain = explode('/', $domain)[0];
-            $domain = strtolower(trim($domain));
-            $request->merge(['custom_domain' => $domain]);
-        }
-
         $request->validate([
-            'name'           => 'required|string|max:255',
-            'slug'           => 'nullable|string|max:150|alpha_dash|unique:stores,slug,' . $store->id,
-            'tagline'        => 'nullable|string|max:150',
-            'description'    => 'nullable|string|max:1000',
-            'category'       => ['required', 'string', Rule::in(BusinessProfile::keys())],
-            'build_mode'     => 'required|string|in:builder,custom_code',
-            'whatsapp_phone' => 'nullable|string|max:20',
-            'phone'          => 'nullable|string|max:20',
-            'email'          => 'nullable|email',
-            'address'        => 'nullable|string|max:255',
-            'city'           => 'nullable|string|max:100',
-            'facebook_url'   => 'nullable|url',
-            'instagram_url'  => 'nullable|url',
-            'tiktok_url'     => 'nullable|url',
-            'meta_title'     => 'nullable|string|max:70',
-            'meta_description'=> 'nullable|string|max:160',
-            'distributors'   => 'nullable|array',
-            'custom_domain'  => [
-                'nullable',
-                'string',
-                'max:255',
-                'unique:stores,custom_domain,' . $store->id,
-                'regex:/^[a-zA-Z0-9][-a-zA-Z0-9]{0,62}(\.[a-zA-Z0-9][-a-zA-Z0-9]{0,62})+(:[0-9]{1,5})?$/'
-            ],
-            'is_express_shipping_enabled' => 'nullable|boolean',
-            'express_shipping_cost'       => 'nullable|numeric|min:0',
-            'national_shipping_cost'      => 'nullable|numeric|min:0',
-            'free_shipping_min_quantity'  => 'nullable|integer|min:1',
-            'free_shipping_min_amount'    => 'nullable|numeric|min:0',
-            'bulk_discount_min_quantity'  => 'nullable|integer|min:1',
-            'bulk_discount_type'          => 'nullable|string|in:percentage,fixed',
-            'bulk_discount_value'         => 'nullable|numeric|min:0',
-            'enabled_countries'           => 'nullable|array',
-            'enabled_countries.*'         => 'string|in:PE,US,ES,MX,CO,EC,CL,AR',
-            'country_shipping_costs'      => 'nullable|array',
-            'is_multilanguage_enabled'    => 'nullable|boolean',
-            'made_to_order_enabled'       => 'nullable|boolean',
-            'deposit_percent'             => 'nullable|integer|min:1|max:100',
-            'hero_title'                  => 'nullable|string|max:100',
-            'hero_subtitle'               => 'nullable|string|max:200',
-            'hero_badge'                  => 'nullable|string|max:50',
-            'contact_email'               => 'nullable|email|max:255',
-            'contact_phone'               => 'nullable|string|max:20',
-        ], [
-            'custom_domain.regex' => 'El formato del dominio no es válido. Debe ser similar a "mitienda.com" (sin http:// ni / al final).',
-            'custom_domain.unique' => 'Este dominio ya está configurado en otra tienda.',
+            'name'        => 'required|string|max:255',
+            'slug'        => 'nullable|string|max:150|alpha_dash|unique:stores,slug,' . $store->id,
+            'tagline'     => 'nullable|string|max:150',
+            'description' => 'nullable|string|max:1000',
+            'category'    => ['required', 'string', Rule::in(BusinessProfile::keys())],
         ]);
 
-        $data = $request->only([
-            'name', 'tagline', 'description', 'category', 'build_mode',
-            'whatsapp_phone', 'phone', 'email', 'address', 'city',
-            'facebook_url', 'instagram_url', 'tiktok_url',
-            'meta_title', 'meta_description', 'distributors',
-            'custom_domain',
-            'contact_email', 'contact_phone',
-            'express_shipping_cost', 'national_shipping_cost',
-            'free_shipping_min_quantity', 'free_shipping_min_amount',
-            'bulk_discount_min_quantity', 'bulk_discount_type', 'bulk_discount_value',
-            'hero_title', 'hero_subtitle', 'hero_badge'
-        ]);
-        $data['is_express_shipping_enabled'] = $request->has('is_express_shipping_enabled');
-        $data['is_multilanguage_enabled']    = $request->has('is_multilanguage_enabled');
-        $data['made_to_order_enabled']       = $request->has('made_to_order_enabled');
-        if ($request->filled('deposit_percent')) {
-            $data['deposit_percent'] = (int) $request->input('deposit_percent');
-        }
-
-        // Campos numéricos opcionales: un input vacío llega como '' y no como null,
-        // lo cual rompería las columnas integer/decimal si se guarda tal cual.
-        // national_shipping_cost debe poder quedar NULL (no 0.00) cuando se deja vacío:
-        // 0.00 significa "Perú siempre gratis" a propósito, mientras que NULL significa
-        // "no configurado aquí, usar la tarifa de Zonas de Envío" — ver Store::resolveShippingCostForStore().
-        foreach (['free_shipping_min_quantity', 'free_shipping_min_amount', 'bulk_discount_min_quantity', 'bulk_discount_value', 'national_shipping_cost'] as $numericField) {
-            if (($data[$numericField] ?? '') === '') {
-                $data[$numericField] = null;
-            }
-        }
-        if (empty($data['bulk_discount_type'])) {
-            $data['bulk_discount_type'] = null;
-        }
-
-        // Países habilitados
-        $enabledCountries = $request->input('enabled_countries', ['PE', 'US']);
-        if (!is_array($enabledCountries)) {
-            $enabledCountries = ['PE', 'US'];
-        }
-        if (!in_array('PE', $enabledCountries)) {
-            $enabledCountries[] = 'PE';
-        }
-        $data['enabled_countries'] = array_values(array_unique($enabledCountries));
-
-        // Costos de envío internacionales por país
-        $rawCountryCosts = $request->input('country_shipping_costs', []);
-        $cleanCountryCosts = [];
-        if (is_array($rawCountryCosts)) {
-            foreach ($rawCountryCosts as $cCode => $cost) {
-                if ($cost !== null && $cost !== '' && is_numeric($cost)) {
-                    $cleanCountryCosts[strtoupper($cCode)] = round((float) $cost, 2);
-                }
-            }
-        }
-        $data['country_shipping_costs'] = $cleanCountryCosts;
+        $data = $request->only(['name', 'tagline', 'description', 'category']);
 
         if ($request->filled('slug')) {
             $data['slug'] = \Illuminate\Support\Str::slug($request->slug);
@@ -158,7 +57,142 @@ class StoreSettingsController extends Controller
 
         $store->update($data);
 
-        return back()->with('success', 'Información de la tienda actualizada correctamente.');
+        return back()->with('success', 'Datos del negocio guardados.');
+    }
+
+    /** Contacto y redes: how customers reach the business. */
+    public function contact()
+    {
+        return view('dashboard.store.contact', ['store' => $this->getStore()]);
+    }
+
+    public function updateContact(Request $request)
+    {
+        $store = $this->getStore();
+
+        // People paste "instagram.com/x" or "@x": turn them into full links instead of rejecting them.
+        $request->merge([
+            'facebook_url'  => $this->socialUrl($request->input('facebook_url'), 'https://facebook.com/'),
+            'instagram_url' => $this->socialUrl($request->input('instagram_url'), 'https://instagram.com/'),
+            'tiktok_url'    => $this->socialUrl($request->input('tiktok_url'), 'https://tiktok.com/@'),
+            'whatsapp_phone' => $request->filled('whatsapp_phone') ? preg_replace('/\D+/', '', $request->input('whatsapp_phone')) : null,
+        ]);
+
+        $data = $request->validate([
+            'whatsapp_phone' => 'nullable|string|min:8|max:20',
+            'contact_phone'  => 'nullable|string|max:20',
+            'contact_email'  => 'nullable|email|max:255',
+            'address'        => 'nullable|string|max:255',
+            'city'           => 'nullable|string|max:100',
+            'facebook_url'   => 'nullable|url|max:255',
+            'instagram_url'  => 'nullable|url|max:255',
+            'tiktok_url'     => 'nullable|url|max:255',
+        ], [
+            'whatsapp_phone.min' => 'Escribe el WhatsApp con código de país, por ejemplo 51987654321.',
+        ]);
+
+        $store->update($data);
+
+        return back()->with('success', 'Contacto y redes guardados.');
+    }
+
+    /** Dominio propio and the options few stores need. */
+    public function advanced()
+    {
+        $store = $this->getStore();
+        return view('dashboard.store.advanced', [
+            'store' => $store,
+            'sections' => $this->advancedSections($store),
+        ]);
+    }
+
+    public function updateAdvanced(Request $request)
+    {
+        $store = $this->getStore();
+        $sections = $this->advancedSections($store);
+
+        if ($request->filled('custom_domain')) {
+            $domain = preg_replace('#^https?://#i', '', $request->input('custom_domain'));
+            $request->merge(['custom_domain' => strtolower(trim(explode('/', $domain)[0]))]);
+        }
+
+        $request->validate([
+            'custom_domain' => [
+                'nullable', 'string', 'max:255',
+                'unique:stores,custom_domain,' . $store->id,
+                'regex:/^[a-zA-Z0-9][-a-zA-Z0-9]{0,62}(\.[a-zA-Z0-9][-a-zA-Z0-9]{0,62})+(:[0-9]{1,5})?$/',
+            ],
+            'build_mode'      => 'nullable|string|in:builder,custom_code',
+            'deposit_percent' => 'nullable|integer|min:1|max:100',
+            'hero_title'      => 'nullable|string|max:100',
+            'hero_subtitle'   => 'nullable|string|max:200',
+            'hero_badge'      => 'nullable|string|max:50',
+            'distributors'    => 'nullable|array',
+        ], [
+            'custom_domain.regex'  => 'El formato del dominio no es válido. Debe ser similar a "mitienda.com" (sin http:// ni / al final).',
+            'custom_domain.unique' => 'Este dominio ya está configurado en otra tienda.',
+        ]);
+
+        $data = ['custom_domain' => $request->input('custom_domain') ?: null];
+        if ($sections['language']) {
+            $data['is_multilanguage_enabled'] = $request->boolean('is_multilanguage_enabled');
+        }
+        if ($sections['madeToOrder']) {
+            $data['made_to_order_enabled'] = $request->boolean('made_to_order_enabled');
+            if ($request->filled('deposit_percent')) {
+                $data['deposit_percent'] = (int) $request->input('deposit_percent');
+            }
+        }
+        if ($sections['hero']) {
+            $data += $request->only(['hero_title', 'hero_subtitle', 'hero_badge']);
+        }
+        if ($sections['distributors']) {
+            $data['distributors'] = $request->input('distributors', []);
+        }
+        if ($sections['buildMode'] && $request->filled('build_mode')) {
+            $data['build_mode'] = $request->input('build_mode');
+        }
+
+        $store->update($data);
+
+        return back()->with('success', 'Opciones avanzadas guardadas.');
+    }
+
+    /** Which advanced options apply to this store: the rest are not shown, nor touched on save. */
+    private function advancedSections($store): array
+    {
+        $barbershop = $store->isBarbershop();
+        $customizable = app(\App\Services\Storefront\TemplateRegistry::class)->isCustomizable($store->template_name)
+            && !$store->template_locked;
+
+        return [
+            'language'     => !$barbershop,
+            'madeToOrder'  => !$barbershop,
+            // Customizable templates edit their hero copy in Plantillas, with a preview.
+            'hero'         => !$barbershop && !$customizable,
+            'heroInTemplates' => !$barbershop && $customizable,
+            // Only the templates that show a distributor network (or a store that already has one).
+            'distributors' => !$barbershop && ($store->template_name === 'industrial-light'
+                || $store->build_mode === 'custom_code' || !empty($store->distributors)),
+            // A developer setting: only the platform admin, or a store already on custom code, sees it.
+            'buildMode'    => (bool) (Auth::user()?->isSuperAdmin() || $store->build_mode === 'custom_code'),
+        ];
+    }
+
+    private function socialUrl(?string $value, string $base): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+        if (str_starts_with($value, '@')) {
+            return $base . ltrim(substr($value, 1), '/');
+        }
+        if (!preg_match('#^https?://#i', $value)) {
+            return preg_match('#^[\w.-]+\.[a-z]{2,}(/|$)#i', $value) ? 'https://' . $value : $base . $value;
+        }
+
+        return $value;
     }
 
     public function uploadLogo(Request $request, LogoPaletteService $paletteService)

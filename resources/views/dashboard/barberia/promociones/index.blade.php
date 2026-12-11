@@ -15,7 +15,7 @@
             $state = !$p->is_active ? ['Pausada', 'badge-gray'] : ($p->ends_at->isPast() ? ['Terminó', 'badge-gray'] : ($running ? ['En tu página', 'badge-green'] : ['Programada', 'badge-blue']));
         @endphp
         <div class="flex flex-wrap items-center gap-3 p-3" style="border-bottom:1px solid rgba(127,127,127,.12)">
-            @if($p->image_url)<img src="{{ $p->image_url }}" alt="" class="w-14 h-14 rounded-xl object-cover">@else<span class="w-14 h-14 rounded-xl grid place-items-center text-xl" style="background:rgba(56,189,248,.12)">🏷️</span>@endif
+            @if($p->image_url)<img src="{{ $p->image_url }}" alt="" class="w-14 h-14 rounded-xl object-cover">@else<span class="w-14 h-14 rounded-xl grid place-items-center text-xl bb-tile">🏷️</span>@endif
             <div class="flex-1 min-w-[200px]">
                 <p class="text-white font-semibold">{{ $p->title }} <span class="badge {{ $state[1] }} ml-1">{{ $state[0] }}</span>@if($p->members_only)<span class="badge badge-purple ml-1">👑 Solo club</span>@endif</p>
                 <p class="text-white/60 text-sm">{{ $p->service?->name }} · <s>S/ {{ number_format((float) $p->service?->price, 2) }}</s> <b>S/ {{ number_format($p->promo_price, 2) }}</b> (-{{ $p->discountPercent() }}%)</p>

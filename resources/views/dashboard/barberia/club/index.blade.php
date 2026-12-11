@@ -69,7 +69,7 @@
                         <p class="text-white/50 text-xs">{{ $sources[$m->source] ?? $m->source }} · desde {{ $m->joined_at?->locale('es')->isoFormat('D MMM YYYY') }} · {{ $m->rewards_used }} canjeado(s)</p>
                     </div>
                     <div class="flex gap-1" aria-label="{{ $m->stamps }} de {{ $settings['stamps'] }} sellos">
-                        @for($i = 1; $i <= $settings['stamps']; $i++)<span class="w-3 h-3 rounded-full" style="background:{{ $i <= $m->stamps ? '#38bdf8' : 'rgba(127,127,127,.25)' }}"></span>@endfor
+                        @for($i = 1; $i <= $settings['stamps']; $i++)<span class="w-3 h-3 rounded-full" style="background:{{ $i <= $m->stamps ? '#c9a35b' : 'rgba(127,127,127,.25)' }}"></span>@endfor
                     </div>
                     <button type="button" class="btn-ghost" @click="edit = !edit">Ajustar</button>
                     <form x-show="edit" x-cloak method="POST" action="{{ route('dashboard.barberia.club.members.update', $m) }}" class="w-full flex flex-wrap items-end gap-2">
