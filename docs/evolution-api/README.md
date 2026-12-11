@@ -15,7 +15,7 @@ Tribio usa **Evolution API v2.3.8** (autoalojada, código abierto). Es la últim
 2. Entra al VPS como root (por SSH o por la consola web de tu proveedor) y ejecuta:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TonyUA2023/tribio_ecomerce/claude/loving-hawking-9nf59s/docs/evolution-api/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/TonyUA2023/tribio_ecomerce/main/docs/evolution-api/install.sh -o install.sh
 DOMAIN=wa.tudominio.com TRIBIO_IP=IP_DEL_SERVIDOR_DE_TRIBIO bash install.sh
 ```
 
