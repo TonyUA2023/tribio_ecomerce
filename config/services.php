@@ -82,6 +82,16 @@ return [
         'broadcast_per_minute' => (int) env('WHATSAPP_BROADCAST_PER_MINUTE', 60),
     ],
 
+    // Barberías: avisos de la cita (confirmación y recordatorio 30 min antes) desde el WhatsApp del propio
+    // barbero, vinculado como dispositivo con Evolution API (autoalojada, versión fija v2.3.8). Vacío = apagado.
+    // Guía de instalación: docs/evolution-api/README.md
+    'evolution' => [
+        'url'          => env('EVOLUTION_URL'),
+        'key'          => env('EVOLUTION_API_KEY'),
+        // Tope de avisos por barbería y por hora: protege el número del barbero.
+        'max_per_hour' => (int) env('EVOLUTION_MAX_PER_HOUR', 20),
+    ],
+
     // Google Shopping via Tribio (marketplace): Tribio's own Merchant Center account lists
     // the products of every store that chose "Tribio publica mis productos". Both empty =
     // feature off. See tribio_brain Google-Marketing-Integration.

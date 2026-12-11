@@ -1,0 +1,34 @@
+# Evolution API para los avisos de citas de las barberías de Tribio.
+# Versión FIJA v2.3.8: no usar "latest" (desde la 2.4 exige activar una licencia externa y deja de enviar si falla).
+services:
+  api:
+    image: evoapicloud/evolution-api:v2.3.8
+    restart: always
+    depends_on: [redis, postgres]
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080"   # solo local: se publica por HTTPS con Nginx/Caddy (ver README)
+    volumes:
+      - evolution_instances:/evolution/instances
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - evolution_redis:/data
+
+  postgres:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - evolution_postgres:/var/lib/postgresql/data
+
+volumes:
+  evolution_instances:
+  evolution_redis:
+  evolution_postgres:

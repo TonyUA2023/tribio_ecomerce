@@ -3,6 +3,7 @@
 namespace App\Services\Barbershop;
 
 use App\Models\Appointment;
+use App\Models\BarberWhatsappLink;
 use App\Models\WhatsappTemplate;
 use App\Services\Crm\MessageTemplates;
 use App\Services\Whatsapp\InboxService;
@@ -18,6 +19,10 @@ use Illuminate\Validation\ValidationException;
  * Only notices, never a conversation: confirmation, a reminder the day before, and "te toca
  * volver". Nothing is sent without the customer's consent (notify_whatsapp), and "te toca volver"
  * is a marketing template: it also needs the customer to have accepted offers (Ley 29733).
+ *
+ * When the barber linked their own WhatsApp (LinkedWhatsapp, Evolution API) that channel takes
+ * over the confirmation and the reminder, which then goes 30 minutes before instead of the day
+ * before. "Te toca volver" never goes through it: only through Meta's API, if connected.
  */
 class AppointmentNotifier
 {
@@ -29,19 +34,60 @@ class AppointmentNotifier
     public const QUIET_BEFORE = 8;
     public const QUIET_AFTER = 21;
 
-    public function __construct(private InboxService $inbox, private MessageTemplates $templates, private WhatsappSchema $schema)
+    public function __construct(private InboxService $inbox, private MessageTemplates $templates, private WhatsappSchema $schema, private LinkedWhatsapp $linked)
     {
     }
 
     /** Called whenever an appointment ends up confirmed (online, paid deposit, booked at the shop). */
     public function confirmed(Appointment $appointment): bool
     {
-        if ($appointment->status !== Appointment::CONFIRMED || $appointment->confirmation_sent_at
-            || $appointment->starts_at->lte(now()->addHour())) {
+        if ($appointment->status !== Appointment::CONFIRMED || $appointment->confirmation_sent_at) {
+            return false;
+        }
+        if ($appointment->store && $this->linked->activeFor($appointment->store)) {
+            // Booked for right now (walk-in): they're already at the shop.
+            return $appointment->starts_at->gt(now()->addMinutes(15))
+                && $this->sendLinked($appointment, LinkedWhatsapp::CONFIRMED, 'confirmation_sent_at');
+        }
+        if ($appointment->starts_at->lte(now()->addHour())) {
             return false;
         }
 
         return $this->send($appointment, self::CONFIRMED, 'confirmation_sent_at');
+    }
+
+    /**
+     * Barber's own WhatsApp: the reminder 30 minutes before. Not for appointments booked within
+     * the last hour before starting: the confirmation just told them.
+     */
+    public function sendSoonReminders(): int
+    {
+        if (!$this->linked->available()) {
+            return 0;
+        }
+        $sent = 0;
+        Appointment::with('store', 'contact')->where('status', Appointment::CONFIRMED)->where('notify_whatsapp', true)
+            ->whereNull('reminder_sent_at')->whereNotNull('contact_id')
+            ->whereBetween('starts_at', [now()->addMinutes(5), now()->addMinutes(LinkedWhatsapp::REMINDER_MINUTES + 5)])
+            ->orderBy('starts_at')->limit(200)->get()
+            ->filter(fn (Appointment $a) => $a->created_at->lte($a->starts_at->copy()->subHour())
+                && $a->store && $this->linked->activeFor($a->store))
+            ->each(function (Appointment $a) use (&$sent) {
+                $sent += (int) $this->sendLinked($a, LinkedWhatsapp::REMINDER, 'reminder_sent_at');
+            });
+
+        return $sent;
+    }
+
+    /** Checks every linked number, so a dropped session shows in the barber's panel. */
+    public function checkLinks(): void
+    {
+        if ($this->linked->available()) {
+            // Linked numbers, and QR codes shown in the last day (scanned with the page already closed).
+            BarberWhatsappLink::where('status', BarberWhatsappLink::OPEN)
+                ->orWhere(fn ($q) => $q->where('status', BarberWhatsappLink::PENDING)->where('created_at', '>=', now()->subDay()))
+                ->get()->each(fn (BarberWhatsappLink $link) => $this->linked->refresh($link));
+        }
     }
 
     /** The day before: appointments booked well ahead, still confirmed, not yet reminded. */
@@ -55,8 +101,9 @@ class AppointmentNotifier
             ->whereNull('reminder_sent_at')->whereNotNull('contact_id')
             ->whereBetween('starts_at', [now()->addHours(2), now()->addHours(24)])
             ->orderBy('starts_at')->limit(200)->get()
-            // Booked a few hours ago: the confirmation already told them.
-            ->filter(fn (Appointment $a) => $a->created_at->lte($a->starts_at->copy()->subHours(12)))
+            // Booked a few hours ago: the confirmation already told them. Linked number: 30 min before instead.
+            ->filter(fn (Appointment $a) => $a->created_at->lte($a->starts_at->copy()->subHours(12))
+                && !($a->store && $this->linked->activeFor($a->store)))
             ->each(function (Appointment $a) use (&$sent) {
                 $sent += (int) $this->send($a, self::REMINDER, 'reminder_sent_at');
             });
@@ -110,15 +157,31 @@ class AppointmentNotifier
         return $template?->isSendable() ? $template : null;
     }
 
+    private function sendLinked(Appointment $appointment, string $kind, string $stamp): bool
+    {
+        if (!$this->consented($appointment, $kind) || !$this->linked->queue($appointment, $kind)) {
+            return false;
+        }
+        $appointment->forceFill([$stamp => now()])->saveQuietly();
+
+        return true;
+    }
+
+    /** The customer accepted WhatsApp notices and hasn't withdrawn it from the Tribio Pass (offers too for "te toca volver"). */
+    private function consented(Appointment $appointment, string $key): bool
+    {
+        if (!$appointment->notify_whatsapp || !$appointment->contact?->phone) {
+            return false;
+        }
+
+        return !$appointment->user_id || \App\Models\User::whereKey($appointment->user_id)->whereNotNull('whatsapp_opt_in_at')
+            ->when($key === self::COME_BACK, fn ($q) => $q->whereNotNull('marketing_opt_in_at'))->exists();
+    }
+
     private function send(Appointment $appointment, string $key, ?string $stamp = null): bool
     {
         $contact = $appointment->contact;
-        if (!$appointment->notify_whatsapp || !$contact?->phone || !($template = $this->template($appointment, $key))) {
-            return false;
-        }
-        // Consent withdrawn from the Tribio Pass after booking: no more notices (nor promotions).
-        if ($appointment->user_id && !\App\Models\User::whereKey($appointment->user_id)->whereNotNull('whatsapp_opt_in_at')
-            ->when($key === self::COME_BACK, fn ($q) => $q->whereNotNull('marketing_opt_in_at'))->exists()) {
+        if (!$this->consented($appointment, $key) || !($template = $this->template($appointment, $key))) {
             return false;
         }
 

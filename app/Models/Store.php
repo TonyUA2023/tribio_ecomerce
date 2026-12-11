@@ -523,6 +523,12 @@ class Store extends Model
         return $this->hasOne(WhatsappConnection::class);
     }
 
+    /** Barbershops: the barber's own WhatsApp linked for appointment notices (Evolution API). */
+    public function barberWhatsappLink()
+    {
+        return $this->hasOne(BarberWhatsappLink::class);
+    }
+
     public function inventoryMovements()
     {
         return $this->hasMany(InventoryMovement::class);

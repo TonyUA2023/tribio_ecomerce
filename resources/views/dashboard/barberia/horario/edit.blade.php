@@ -152,7 +152,7 @@
         <div class="glass-card p-6 space-y-3">
             <h3 class="text-white font-semibold">Avisos por WhatsApp</h3>
             <p class="text-white/50 text-sm">Salen solos desde tu número de WhatsApp, solo a clientes que aceptaron recibirlos.</p>
-            @unless($notices['connected'])
+            @unless($notices['connected'] || $notices['linked']['status'] === 'open')
                 <p class="text-sm text-amber-300">Conecta tu número de WhatsApp Business para enviar avisos.
                     @if(Route::has('dashboard.whatsapp.connection.edit'))<a class="underline" href="{{ route('dashboard.whatsapp.connection.edit') }}">Conectar</a>@endif</p>
             @endunless
@@ -160,9 +160,9 @@
                 @foreach($notices['items'] as $n)
                     <li class="flex items-start justify-between gap-3 text-sm">
                         <span><b class="text-white">{{ $n['name'] }}</b><br><span class="text-white/50 text-xs">{{ $n['when'] }}</span></span>
-                        @php $st = $notices['connected'] ? $n['status'] : null; @endphp
-                        <span class="badge {{ $st === 'APPROVED' ? 'badge-green' : ($st === 'PENDING' ? 'badge-gold' : ($st ? 'badge-red' : 'badge-gray')) }} whitespace-nowrap">
-                            {{ $st === 'APPROVED' ? 'Activo' : ($st === 'PENDING' ? 'En revisión' : ($st ? 'Rechazado' : 'Apagado')) }}
+                        @php $st = $notices['connected'] || $n['status'] === 'LINKED' ? $n['status'] : null; @endphp
+                        <span class="badge {{ in_array($st, ['APPROVED', 'LINKED'], true) ? 'badge-green' : ($st === 'PENDING' ? 'badge-gold' : ($st ? 'badge-red' : 'badge-gray')) }} whitespace-nowrap">
+                            {{ $st === 'LINKED' ? 'Activo · tu WhatsApp' : ($st === 'APPROVED' ? 'Activo' : ($st === 'PENDING' ? 'En revisión' : ($st ? 'Rechazado' : 'Apagado'))) }}
                         </span>
                     </li>
                 @endforeach
@@ -170,7 +170,120 @@
             @if($notices['connected'] && $notices['templates_ready'] && collect($notices['items'])->contains(fn ($n) => $n['status'] !== 'APPROVED'))
                 <a href="{{ route('dashboard.whatsapp.templates.index') }}" class="btn-ghost inline-block text-sm">Enviar plantillas a revisión de Meta</a>
             @endif
+
+            @if($notices['linked']['available'])
+                @php $l = $notices['linked']; @endphp
+                <div class="border-t border-white/10 pt-4 space-y-3" x-data="linkedWhatsapp(@js(route('dashboard.barberia.horario.whatsapp.show')), @js((bool) session('linking')))">
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <b class="text-white text-sm">Avisos desde tu propio WhatsApp</b>
+                            <p class="text-white/50 text-xs">Sin costo por mensaje. La confirmación y un recordatorio 30 minutos antes salen desde tu número, como si los escribieras tú, y tus clientes te responden en tu chat de siempre.</p>
+                        </div>
+                        <span class="badge {{ $l['status'] === 'open' ? 'badge-green' : ($l['status'] === 'pending' ? 'badge-gold' : ($l['status'] === 'close' ? 'badge-red' : 'badge-gray')) }} whitespace-nowrap">
+                            {{ $l['status'] === 'open' ? 'Conectado' : ($l['status'] === 'pending' ? 'Falta escanear' : ($l['status'] === 'close' ? 'Desconectado' : 'Sin conectar')) }}
+                        </span>
+                    </div>
+
+                    @if($l['status'] === 'open')
+                        <p class="text-sm text-emerald-300">Conectado{{ $l['phone'] ? ': +' . $l['phone'] : '' }}. Solo se envían estos dos avisos; Tribio no lee ni guarda tus chats.</p>
+                        @if($l['owner'])
+                            <form method="POST" action="{{ route('dashboard.barberia.horario.whatsapp.destroy') }}" onsubmit="return confirm('¿Desvincular tu WhatsApp? Dejarán de salir los avisos desde tu número.')">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="btn-ghost text-sm">Desconectar mi WhatsApp</button>
+                            </form>
+                        @endif
+                    @else
+                        @if($l['status'] === 'close' && $l['error'])
+                            <p class="text-sm text-amber-300">{{ $l['error'] }}</p>
+                        @endif
+                        @if($l['owner'])
+                            @if($l['status'] === 'pending')
+                                <button type="button" class="btn-primary text-sm" @click="open()">Ver código QR</button>
+                            @endif
+                            <form method="POST" action="{{ route('dashboard.barberia.horario.whatsapp.store') }}" class="space-y-2">
+                                @csrf
+                                <ul class="list-disc pl-5 text-xs text-white/60 space-y-1">
+                                    <li>Es una conexión no oficial (como WhatsApp Web). WhatsApp podría restringir o bloquear tu número y Tribio no puede evitarlo. Activa la copia de seguridad de tus chats.</li>
+                                    <li>Solo salen dos avisos: la confirmación y el recordatorio 30 minutos antes, y solo a clientes que aceptaron recibirlos. Nunca promociones.</li>
+                                    <li>Tribio no lee ni guarda tus chats ni tus contactos: solo envía estos avisos.</li>
+                                    <li>Puedes desconectarlo cuando quieras desde aquí o desde tu celular (Dispositivos vinculados).</li>
+                                </ul>
+                                <label class="flex items-start gap-2 text-sm text-white/80">
+                                    <input type="checkbox" name="accept" value="1" required class="mt-1 shrink-0">
+                                    <span>Entiendo los riesgos y autorizo a Tribio a enviar estos dos avisos desde mi número de WhatsApp.</span>
+                                </label>
+                                @error('accept')<p class="text-sm text-red-300">{{ $message }}</p>@enderror
+                                @error('linked')<p class="text-sm text-red-300">{{ $message }}</p>@enderror
+                                <button type="submit" class="{{ $l['status'] === 'pending' ? 'btn-ghost' : 'btn-primary' }} text-sm">{{ $l['status'] ? 'Generar un código nuevo' : 'Conectar mi WhatsApp' }}</button>
+                            </form>
+                        @else
+                            <p class="text-sm text-white/50">Solo el dueño del negocio puede conectar su WhatsApp.</p>
+                        @endif
+                    @endif
+                    <p class="text-white/30 text-[11px]">Esta función usa Evolution API, software de código abierto.</p>
+
+                    <div x-show="show" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @keydown.escape.window="close()">
+                        <div class="glass-card p-6 w-full max-w-sm space-y-4 text-center" @click.outside="close()">
+                            <template x-if="status !== 'open'">
+                                <div class="space-y-3">
+                                    <h4 class="text-white font-semibold">Escanea con tu WhatsApp</h4>
+                                    <ol class="text-left text-xs text-white/60 list-decimal pl-5 space-y-1">
+                                        <li>Abre WhatsApp en tu celular.</li>
+                                        <li>Toca ⋮ (Android) o Configuración (iPhone) → <b>Dispositivos vinculados</b> → <b>Vincular un dispositivo</b>.</li>
+                                        <li>Apunta la cámara a este código.</li>
+                                    </ol>
+                                    <div class="bg-white rounded-xl p-3 mx-auto w-64 h-64 flex items-center justify-center">
+                                        <img x-show="qr" :src="qr" alt="Código QR para vincular WhatsApp" class="w-full h-full">
+                                        <span x-show="!qr" class="text-gray-500 text-sm">Generando código…</span>
+                                    </div>
+                                    <p class="text-white/40 text-[11px]">El código cambia cada pocos segundos; se actualiza solo.</p>
+                                </div>
+                            </template>
+                            <template x-if="status === 'open'">
+                                <div class="space-y-2">
+                                    <h4 class="text-white font-semibold">¡Listo! Tu WhatsApp quedó conectado ✅</h4>
+                                    <p class="text-white/60 text-sm" x-show="phone" x-text="'Número: +' + phone"></p>
+                                </div>
+                            </template>
+                            <button type="button" class="btn-ghost text-sm" @click="close()" x-text="status === 'open' ? 'Listo' : 'Cerrar'"></button>
+                        </div>
+                    </div>
+                </div>
+            @endif
         </div>
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script>
+function linkedWhatsapp(url, autoOpen) {
+    return {
+        show: false, qr: null, status: null, phone: null, timer: null,
+        init() { if (autoOpen) this.open(); },
+        open() {
+            this.show = true;
+            this.poll();
+            clearInterval(this.timer);
+            this.timer = setInterval(() => this.poll(), 4000);
+        },
+        close() {
+            clearInterval(this.timer);
+            this.show = false;
+            if (this.status === 'open') location.reload();
+        },
+        async poll() {
+            try {
+                const res = await fetch(url, { headers: { Accept: 'application/json' } });
+                if (!res.ok) return;
+                const data = await res.json();
+                this.status = data.status;
+                this.phone = data.phone;
+                if (data.qr) this.qr = data.qr;
+                if (data.status === 'open') clearInterval(this.timer);
+            } catch (e) {}
+        },
+    };
+}
+</script>
+@endpush

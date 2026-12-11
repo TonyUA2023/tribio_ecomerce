@@ -52,11 +52,15 @@ class ScheduleController extends Controller
         $templates = $connection && $schema->templatesReady()
             ? \App\Models\WhatsappTemplate::where('connection_id', $connection->id)->whereNotNull('source_key')->latest('id')->get()->unique('source_key')->keyBy('source_key')
             : collect();
+        $linked = app(\App\Services\Barbershop\LinkedWhatsapp::class);
+        $link = $linked->linkFor($store);
+        $viaLink = (bool) $link?->isOpen();
         $when = [
             \App\Services\Barbershop\AppointmentNotifier::CONFIRMED => 'Apenas la cita queda confirmada.',
-            \App\Services\Barbershop\AppointmentNotifier::REMINDER  => 'El día antes (si reservó con más de 12 h).',
+            \App\Services\Barbershop\AppointmentNotifier::REMINDER  => $viaLink ? '30 minutos antes de la cita.' : 'El día antes (si reservó con más de 12 h).',
             \App\Services\Barbershop\AppointmentNotifier::COME_BACK => 'Cuando pasan los días de "volver en" del servicio, si no reservó de nuevo. Solo a quien aceptó promociones.',
         ];
+        $byLink = [\App\Services\Barbershop\AppointmentNotifier::CONFIRMED, \App\Services\Barbershop\AppointmentNotifier::REMINDER];
 
         return [
             'connected' => (bool) $connection?->isConnected(),
@@ -64,8 +68,15 @@ class ScheduleController extends Controller
             'items' => collect($when)->map(fn ($text, $key) => [
                 'name'   => \App\Services\Crm\MessageTemplates::BARBERSHOP[$key]['name'],
                 'when'   => $text,
-                'status' => $templates[$key]->status ?? null,
+                'status' => $viaLink && in_array($key, $byLink, true) ? 'LINKED' : ($templates[$key]->status ?? null),
             ])->all(),
+            'linked' => [
+                'available' => $linked->available(),
+                'owner'     => app(\App\Services\Team\TeamAccess::class)->roleIn(Auth::user(), $store) === 'owner',
+                'status'    => $link?->status,
+                'phone'     => $link?->phone,
+                'error'     => $link?->last_error,
+            ],
         ];
     }
 

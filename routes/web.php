@@ -185,6 +185,9 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
         Route::put('/horario/reglas', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'updateSettings'])->name('horario.settings');
         Route::post('/horario/bloqueos', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'storeBlock'])->name('horario.blocks.store');
         Route::delete('/horario/bloqueos/{block}', [\App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class, 'destroyBlock'])->name('horario.blocks.destroy');
+        Route::get('/horario/whatsapp', [\App\Http\Controllers\Dashboard\Barbershop\LinkedWhatsappController::class, 'show'])->name('horario.whatsapp.show');
+        Route::post('/horario/whatsapp', [\App\Http\Controllers\Dashboard\Barbershop\LinkedWhatsappController::class, 'store'])->name('horario.whatsapp.store');
+        Route::delete('/horario/whatsapp', [\App\Http\Controllers\Dashboard\Barbershop\LinkedWhatsappController::class, 'destroy'])->name('horario.whatsapp.destroy');
     });
 
     // Galería

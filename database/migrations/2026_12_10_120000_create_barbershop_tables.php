@@ -146,6 +146,22 @@ return new class extends Migration
             $table->index(['store_id', 'status']);
         });
 
+        // WhatsApp del barbero vinculado como dispositivo (Evolution API) para dos avisos: confirmación y
+        // recordatorio 30 min antes. Tribio solo envía: no lee ni guarda los chats del barbero.
+        Schema::create('barber_whatsapp_links', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('store_id')->unique()->constrained()->cascadeOnDelete();
+            $table->string('instance', 64)->unique();
+            $table->string('status', 12)->default('pending');   // pending | open | close
+            $table->string('phone', 20)->nullable();
+            $table->foreignId('accepted_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('accepted_at')->nullable();        // aceptó el riesgo y el uso de su número
+            $table->timestamp('connected_at')->nullable();
+            $table->timestamp('checked_at')->nullable();
+            $table->string('last_error')->nullable();
+            $table->timestamps();
+        });
+
         // Reseñas: se reutiliza la tabla de reseñas de la tienda; la de una barbería nace de una cita atendida.
         Schema::table('product_reviews', function (Blueprint $table) {
             $table->foreignId('appointment_id')->nullable()->unique()->constrained()->nullOnDelete();
@@ -165,6 +181,7 @@ return new class extends Migration
         Schema::table('product_reviews', function (Blueprint $table) {
             $table->dropConstrainedForeignId('appointment_id');
         });
+        Schema::dropIfExists('barber_whatsapp_links');
         Schema::dropIfExists('barber_memberships');
         Schema::dropIfExists('appointments');
         Schema::dropIfExists('barber_promotions');

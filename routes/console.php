@@ -74,15 +74,17 @@ Artisan::command('barbershop:notify', function (\App\Services\Barbershop\Appoint
     if (!\App\Services\Barbershop\BarbershopSchema::ready()) {
         return;
     }
+    $notifier->checkLinks();
+    $soon = $notifier->sendSoonReminders();
     $reminders = $notifier->sendReminders();
     $comeBack = $notifier->sendComeBack();
-    if ($reminders || $comeBack) {
-        $this->info("Recordatorios de cita: {$reminders} · Te toca volver: {$comeBack}");
+    if ($soon || $reminders || $comeBack) {
+        $this->info("Recordatorios 30 min antes: {$soon} · Recordatorios el día antes: {$reminders} · Te toca volver: {$comeBack}");
     }
-})->purpose('Avisos por WhatsApp de barberías: recordatorio el día antes y "te toca volver"');
+})->purpose('Avisos por WhatsApp de barberías: recordatorio (30 min antes con el WhatsApp del barbero, o el día antes con Meta) y "te toca volver"');
 
 Schedule::command('barbershop:release-holds')->everyFiveMinutes()->withoutOverlapping();
-Schedule::command('barbershop:notify')->everyTenMinutes()->withoutOverlapping();
+Schedule::command('barbershop:notify')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('attachments:prune')->dailyAt('04:00')->withoutOverlapping();
 Schedule::command('crm:refresh-stages')->dailyAt('03:30')->withoutOverlapping();
 Schedule::command('marketing:prune-events')->dailyAt('04:15')->withoutOverlapping();
