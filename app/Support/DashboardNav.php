@@ -33,11 +33,13 @@ class DashboardNav
         $user = auth()->user();
         $team = app(\App\Services\Team\TeamAccess::class);
         $manages = !$store || !$user || $team->manages($user, $store);
+        $settingsGroup = 'Configuración';
         if ($store && Store::modesReady() && $manages) {
-            $items[] = self::item('dashboard.modules.edit', 'settings', 'Módulos del negocio', 'Configuración');
+            $items[] = self::item('dashboard.modules.edit', 'settings', 'Módulos del negocio', $settingsGroup);
+            $settingsGroup = null;   // one "Configuración" header for both
         }
         if ($store && $manages && \App\Services\Team\TeamAccess::ready()) {
-            $items[] = self::item('dashboard.team.index', 'users', 'Equipo', 'Configuración', ['match' => ['dashboard.team.*']]);
+            $items[] = self::item('dashboard.team.index', 'users', 'Equipo', $settingsGroup, ['match' => ['dashboard.team.*']]);
         }
         // Team members only see what they may open (the group header moves on to the next item that stays).
         if ($store && $user && !$manages) {
@@ -141,9 +143,12 @@ class DashboardNav
             $items[] = self::item('dashboard.pos.index', 'pos', 'Caja', 'Ventas', ['match' => ['dashboard.pos.*'], 'except' => ['dashboard.pos.documents.*']]);
             $items[] = self::item('dashboard.ventas.index', 'receipt', 'Ventas');
         }
-        $items[] = self::item('dashboard.productos.index', 'box', 'Productos', 'Tienda');
-        $items[] = self::item('dashboard.inventario.index', 'inventory', 'Inventario');
-        $items[] = self::item('dashboard.pedidos.index', 'cart', 'Pedidos');
+        // Selling products is optional for a barbershop (Configuración → Módulos).
+        if ($store->sellsProducts()) {
+            $items[] = self::item('dashboard.productos.index', 'box', 'Productos', 'Tienda');
+            $items[] = self::item('dashboard.inventario.index', 'inventory', 'Inventario');
+            $items[] = self::item('dashboard.pedidos.index', 'cart', 'Pedidos');
+        }
         $items[] = self::item('dashboard.resenas.index', 'star', 'Reseñas', 'Mi página');
         $items[] = self::item('dashboard.galeria.index', 'image', 'Fotos y videos');
         $items[] = self::item('dashboard.gateway.edit', 'wallet', 'Cobros en línea');

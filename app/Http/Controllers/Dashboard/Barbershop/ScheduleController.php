@@ -186,7 +186,7 @@ class ScheduleController extends Controller
             'hold_minutes'       => 'required|integer|min:5|max:120',
         ], [], ['capacity' => 'clientes a la vez', 'slot_minutes' => 'intervalo', 'min_notice_minutes' => 'anticipación mínima', 'max_days_ahead' => 'días hacia adelante', 'hold_minutes' => 'tiempo para pagar']);
 
-        $store->update(['booking_settings' => array_map('intval', $data)]);
+        $store->update(['booking_settings' => array_map('intval', $data) + (array) ($store->booking_settings ?? [])]);
 
         return back()->with('success', 'Reglas de reserva guardadas.');
     }
