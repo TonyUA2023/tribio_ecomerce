@@ -10,7 +10,7 @@
         <span class="image-picker-stage-action">{{ $current ? 'Cambiar imagen' : ($multiple ? 'Elegir fotos' : 'Elegir imagen') }}</span>
     </label>
     <input id="{{ $pickerId }}" class="image-picker-input" type="file" name="{{ $name }}" accept="image/jpeg,image/png,image/webp{{ $extraFormats ? ',image/gif,image/bmp' : '' }}" @if($multiple) multiple @endif aria-describedby="{{ $pickerId }}-help {{ $pickerId }}-status" data-image-input>
-    <p id="{{ $pickerId }}-help" class="image-picker-help">{{ $extraFormats ? 'JPG, PNG, WEBP, GIF o BMP' : 'JPG, PNG o WEBP' }} · Hasta {{ $maxMb }} MB por imagen. {{ $multiple ? 'Puedes seleccionar varias a la vez.' : 'Pulsa la imagen para cambiarla.' }}</p>
+    <p id="{{ $pickerId }}-help" class="image-picker-help">{{ $extraFormats ? 'JPG, PNG, WEBP, GIF o BMP' : 'JPG, PNG o WEBP' }} · Las fotos pesadas se aligeran solas antes de subir. {{ $multiple ? 'Puedes seleccionar varias a la vez.' : 'Pulsa la imagen para cambiarla.' }}</p>
     @if($errors->any())<p class="image-picker-error">Los cambios no se guardaron. Si habías elegido fotos nuevas, vuelve a seleccionarlas antes de guardar.</p>@endif
     <p id="{{ $pickerId }}-status" class="image-picker-status" data-image-status role="status" aria-live="polite">{{ $current ? 'Esta es la imagen guardada actualmente.' : 'La vista previa aparecerá aquí.' }}</p>
     <p class="image-picker-error" data-image-error role="alert" hidden></p>

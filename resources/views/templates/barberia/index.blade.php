@@ -112,7 +112,9 @@
     $pageItems   = $allProducts instanceof \Illuminate\Pagination\AbstractPaginator ? $allProducts->getCollection() : collect($allProducts ?? []);
     $products    = collect($featuredProducts ?? [])->isNotEmpty() ? collect($featuredProducts) : $pageItems;
     $products    = $store->sellsProducts() ? $products->take(8) : collect();
-    $gallery     = collect($galleryItems ?? [])->take(8);
+    $media       = collect($galleryItems ?? []);
+    $reels       = $media->filter->isVideo()->take(10)->values();
+    $gallery     = $media->reject->isVideo()->take(8);
     $fmtHour     = fn (string $h) => \Illuminate\Support\Carbon::createFromFormat('H:i', $h)->format('g:i a');
 
     // Tribio Pass del visitante: los términos se aceptan una sola vez al crear/completar la cuenta.
@@ -384,15 +386,49 @@
         .prod .p s { color: var(--muted); font-weight: 500; font-size: 13px; margin-left: 6px; }
 
         /* Gallery */
+        /* Reels: vertical videos, previews play muted while visible; tap opens them with sound */
+        .reels { display: grid; justify-content: safe center; grid-auto-flow: column; grid-auto-columns: minmax(200px, 23%); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 2px 14px; scrollbar-width: thin; }
+        .reel { position: relative; aspect-ratio: 9 / 16; border-radius: 20px; overflow: hidden; background: var(--card); border: 1px solid var(--line); scroll-snap-align: start; cursor: pointer; padding: 0; text-align: left; color: #fff; transition: transform .25s ease, box-shadow .25s ease; }
+        .reel:hover { transform: translateY(-4px); box-shadow: 0 22px 40px -22px rgba(74,149,214,.55); }
+        .reel video, .reel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .reel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.45) 0, transparent 26%, transparent 58%, rgba(0,0,0,.8) 100%); }
+        .reel-dur { position: absolute; z-index: 1; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); font-size: 12px; font-weight: 700; backdrop-filter: blur(6px); }
+        .reel-dur svg { width: 11px; height: 11px; }
+        .reel-cap { position: absolute; z-index: 1; left: 14px; right: 14px; bottom: 16px; font-weight: 800; font-size: 15px; line-height: 1.25; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+        .reel-cap small { display: block; margin-top: 4px; font-weight: 600; font-size: 12px; color: rgba(255,255,255,.75); }
+        .reel-play { position: absolute; z-index: 1; top: 50%; left: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); backdrop-filter: blur(8px); opacity: 0; transform: scale(.85); transition: opacity .2s, transform .2s; }
+        .reel-play svg { width: 22px; height: 22px; margin-left: 3px; }
+        .reel:hover .reel-play, .reel:focus-visible .reel-play, .reel.is-still .reel-play { opacity: 1; transform: none; }
+        @media (max-width: 800px) { .reels { grid-auto-columns: 62%; } }
+        .reel-viewer { position: fixed; inset: 0; z-index: 90; background: #050608; }
+        .reel-track { height: 100%; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; overscroll-behavior: contain; }
+        .reel-track::-webkit-scrollbar { display: none; }
+        .reel-slide { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; display: grid; place-items: center; }
+        .reel-frame { position: relative; height: 100%; max-height: 100dvh; aspect-ratio: 9 / 16; max-width: 100vw; background: #000; overflow: hidden; }
+        @media (min-width: 801px) { .reel-frame { height: calc(100% - 40px); border-radius: 22px; } }
+        .reel-frame video { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .reel-frame.is-wide video { object-fit: contain; }
+        .reel-bar { position: absolute; z-index: 2; top: 10px; left: 12px; right: 12px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.25); overflow: hidden; }
+        .reel-bar i { display: block; height: 100%; width: 0; background: #fff; }
+        .reel-info { position: absolute; z-index: 2; left: 16px; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+        .reel-info b { display: block; font-size: 16px; text-shadow: 0 2px 10px rgba(0,0,0,.7); }
+        .reel-info small { color: rgba(255,255,255,.75); font-size: 13px; }
+        .reel-info .btn { flex: none; }
+        .reel-frame::after { content: ''; position: absolute; inset: auto 0 0 0; height: 40%; background: linear-gradient(transparent, rgba(0,0,0,.75)); pointer-events: none; }
+        .reel-tap { position: absolute; z-index: 2; inset: 0 0 90px 0; display: grid; place-items: center; background: transparent; }
+        .reel-tap span { width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.45); backdrop-filter: blur(6px); }
+        .reel-tap svg { width: 30px; height: 30px; margin-left: 4px; color: #fff; }
+        .reel-ctrl { position: fixed; z-index: 91; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); color: #fff; font-size: 18px; backdrop-filter: blur(8px); }
+        .reel-ctrl.close { top: calc(14px + env(safe-area-inset-top)); right: 14px; }
+        .reel-ctrl.sound { top: calc(14px + env(safe-area-inset-top)); right: 70px; font-size: 16px; }
+        .reel-ctrl.prev, .reel-ctrl.next { right: max(16px, calc(50vw - 330px)); }
+        .reel-ctrl.prev { top: calc(50% - 54px); } .reel-ctrl.next { top: calc(50% + 8px); }
+        @media (max-width: 800px) { .reel-ctrl.prev, .reel-ctrl.next { display: none; } }
         .gallery { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 220px; gap: 12px; }
         .gallery a:nth-child(1) { grid-row: span 2; grid-column: span 2; }
         .gallery a { border-radius: 16px; overflow: hidden; background: var(--card); }
         .gallery img { width: 100%; height: 100%; object-fit: cover; transition: transform .5s ease; }
         .gallery a:hover img { transform: scale(1.05); }
-        .gallery a.is-video { position: relative; }
-        .gallery video { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .gallery .play { position: absolute; right: 12px; bottom: 12px; width: 34px; height: 34px; border-radius: 50%; background: rgba(0,0,0,.6); display: grid; place-items: center; }
-        .gallery .play svg { width: 16px; height: 16px; color: #fff; }
         @media (max-width: 800px) { .gallery { grid-template-columns: repeat(2, 1fr); grid-auto-rows: 160px; } }
 
         /* Visit */
@@ -546,6 +582,7 @@
             @if($club['enabled'])<a href="#club">{{ $brand['club'] }}</a>@endif
             @if($reviews['count'] > 0)<a href="#resenas">Reseñas</a>@endif
             @if($products->isNotEmpty())<a href="#productos">Productos</a>@endif
+            @if($reels->isNotEmpty())<a href="#reels">Reels</a>@endif
             @if($gallery->isNotEmpty())<a href="#galeria">Galería</a>@endif
             <a href="#visitanos">Visítanos</a>
         </nav>
@@ -792,7 +829,58 @@
 </section>
 @endif
 
-{{-- ═══ Galería (fotos y videos del negocio) ═══ --}}
+{{-- ═══ Reels (videos verticales del trabajo) ═══ --}}
+@if($reels->isNotEmpty())
+<section id="reels" class="section" style="padding-top:0">
+    <div class="wrap">
+        <div class="section-head reveal">
+            <span class="kicker"><svg><use href="#i-play"/></svg> Reels</span>
+            <h2 class="display">Mira cómo <span class="metal">trabajamos</span></h2>
+            <p>Toca un reel para verlo en grande y con sonido.</p>
+        </div>
+        <div class="reels" role="list">
+            @foreach($reels as $i => $reel)
+                <button type="button" class="reel reveal" role="listitem" @click="openReel({{ $i }})" aria-label="Ver reel{{ $reel->title ? ': ' . $reel->title : '' }}">
+                    <video class="reel-preview" muted loop playsinline @if($reel->poster_url) preload="none" poster="{{ $reel->poster_url }}" data-src="{{ $reel->image_url }}" @else src="{{ $reel->image_url }}#t=0.5" preload="metadata" @endif aria-hidden="true"></video>
+                    @if($reel->durationLabel())<span class="reel-dur"><svg><use href="#i-play"/></svg> {{ $reel->durationLabel() }}</span>@endif
+                    <span class="reel-play" aria-hidden="true"><svg><use href="#i-play"/></svg></span>
+                    @if($reel->title)<span class="reel-cap">{{ $reel->title }}</span>@endif
+                </button>
+            @endforeach
+        </div>
+    </div>
+</section>
+
+<div class="reel-viewer" x-show="reel !== null" x-cloak role="dialog" aria-modal="true" aria-label="Reels de {{ $store->name }}"
+     @keydown.escape.window="closeReel()" @keydown.arrow-down.window.prevent="reel !== null && stepReel(1)" @keydown.arrow-up.window.prevent="reel !== null && stepReel(-1)">
+    <div class="reel-track" x-ref="reelTrack" @scroll.debounce.100ms="reelScrolled()">
+        @foreach($reels as $i => $reel)
+            <div class="reel-slide">
+                <div class="reel-frame">
+                    <video data-reel="{{ $i }}" data-src="{{ $reel->image_url }}" @if($reel->poster_url) poster="{{ $reel->poster_url }}" @endif loop playsinline preload="none"
+                           @timeupdate="reelTime($event)" @loadedmetadata="$event.target.parentElement.classList.toggle('is-wide', $event.target.videoWidth > $event.target.videoHeight)"></video>
+                    <span class="reel-bar" aria-hidden="true"><i></i></span>
+                    <button type="button" class="reel-tap" @click="toggleReel($event)" :aria-label="reelPaused ? 'Reproducir' : 'Pausar'">
+                        <span x-show="reelPaused && reel === {{ $i }}"><svg><use href="#i-play"/></svg></span>
+                    </button>
+                    <div class="reel-info">
+                        <div><b>{{ $reel->title ?: 'Nuestro trabajo' }}</b><small>{{ $store->name }}{{ $reel->durationLabel() ? ' · ' . $reel->durationLabel() : '' }}</small></div>
+                        <button type="button" class="btn btn-blue btn-sm" @click="closeReel(); book()"><svg><use href="#i-cal"/></svg> Reservar</button>
+                    </div>
+                </div>
+            </div>
+        @endforeach
+    </div>
+    <button type="button" class="reel-ctrl close" @click="closeReel()" aria-label="Cerrar">✕</button>
+    <button type="button" class="reel-ctrl sound" @click="reelMuted = !reelMuted; syncReelSound()" :aria-label="reelMuted ? 'Activar sonido' : 'Silenciar'" x-text="reelMuted ? '🔇' : '🔊'"></button>
+    @if($reels->count() > 1)
+    <button type="button" class="reel-ctrl prev" @click="stepReel(-1)" aria-label="Reel anterior">↑</button>
+    <button type="button" class="reel-ctrl next" @click="stepReel(1)" aria-label="Reel siguiente">↓</button>
+    @endif
+</div>
+@endif
+
+{{-- ═══ Galería (fotos del negocio) ═══ --}}
 @if($gallery->isNotEmpty())
 <section id="galeria" class="section" style="padding-top:0">
     <div class="wrap">
@@ -802,16 +890,9 @@
         </div>
         <div class="gallery">
             @foreach($gallery as $item)
-                @if($item->isVideo())
-                    <a class="reveal is-video" href="{{ $item->image_url }}" target="_blank" rel="noopener" aria-label="{{ $item->title ?: 'Video de ' . $store->name }}">
-                        <video class="auto-video" src="{{ $item->image_url }}#t=0.1" muted loop playsinline preload="metadata"></video>
-                        <span class="play"><svg><use href="#i-play"/></svg></span>
-                    </a>
-                @else
                 <a class="reveal" href="{{ $item->link_url ?: $item->image_url }}" target="_blank" rel="noopener">
                     <img src="{{ $item->image_url }}" alt="{{ $item->title ?: 'Trabajo de ' . $store->name }}" loading="lazy">
                 </a>
-                @endif
             @endforeach
         </div>
     </div>
@@ -1140,8 +1221,15 @@
                 this.resumePending();
                 this.resumePayment();
                 if (this.customer && live && sessionStorage.getItem(PENDING_CLUB)) { sessionStorage.removeItem(PENDING_CLUB); this.joinClub(); }
-                const vo = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? e.target.play().catch(() => {}) : e.target.pause()), { threshold: .4 });
-                document.querySelectorAll('video.auto-video').forEach(v => vo.observe(v));
+                // Reel previews: load only when on screen, play muted while visible (not on "save data").
+                const saveData = navigator.connection?.saveData || matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const vo = new IntersectionObserver(es => es.forEach(e => {
+                    const v = e.target;
+                    if (!e.isIntersecting || saveData || this.reel !== null) { v.pause(); v.parentElement.classList.add('is-still'); return; }
+                    if (v.dataset.src && !v.src) v.src = v.dataset.src;
+                    v.play().then(() => v.parentElement.classList.remove('is-still')).catch(() => v.parentElement.classList.add('is-still'));
+                }), { threshold: .6 });
+                document.querySelectorAll('video.reel-preview').forEach(v => { v.parentElement.classList.add('is-still'); vo.observe(v); });
                 setInterval(() => this.clock(), 1000);
                 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
                 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
@@ -1164,6 +1252,59 @@
                 if (id) this.loadDays();   // the "sel" watcher shares this same request
             },
             bookWith(barberId) { this.barber = barberId; this.book(); },
+
+            // ── Reels: visor vertical a pantalla completa (desliza para pasar al siguiente) ──
+            reel: null, reelPaused: false, reelMuted: false,
+            reelVideos() { return [...(this.$refs.reelTrack?.querySelectorAll('video[data-reel]') || [])]; },
+            openReel(i) {
+                document.querySelectorAll('video.reel-preview').forEach(v => v.pause());
+                this.reel = i; this.reelPaused = false;
+                document.documentElement.style.overflow = 'hidden';
+                this.$nextTick(() => {
+                    const track = this.$refs.reelTrack;
+                    track.scrollTop = i * track.clientHeight;
+                    this.playReel(i);
+                });
+            },
+            closeReel() {
+                if (this.reel === null) return;
+                this.reelVideos().forEach(v => v.pause());
+                this.reel = null;
+                document.documentElement.style.overflow = '';
+            },
+            playReel(i) {
+                this.reelVideos().forEach((v, n) => {
+                    if (n !== i) { v.pause(); return; }
+                    if (!v.src) v.src = v.dataset.src;
+                    // Preload the next one so swiping feels instant.
+                    const next = this.reelVideos()[i + 1]; if (next && !next.src) { next.preload = 'metadata'; next.src = next.dataset.src; }
+                    v.muted = this.reelMuted;
+                    v.play().then(() => { this.reelPaused = false; }).catch(() => {
+                        // Some phones refuse sound without a fresh tap: start muted instead.
+                        v.muted = this.reelMuted = true;
+                        v.play().then(() => { this.reelPaused = false; }).catch(() => { this.reelPaused = true; });
+                    });
+                });
+            },
+            reelScrolled() {
+                if (this.reel === null) return;
+                const track = this.$refs.reelTrack;
+                const i = Math.round(track.scrollTop / track.clientHeight);
+                if (i !== this.reel) { this.reel = i; this.playReel(i); }
+            },
+            stepReel(d) {
+                const total = this.reelVideos().length, i = Math.min(total - 1, Math.max(0, this.reel + d));
+                this.$refs.reelTrack.scrollTo({ top: i * this.$refs.reelTrack.clientHeight, behavior: 'smooth' });
+            },
+            toggleReel(e) {
+                const v = e.currentTarget.parentElement.querySelector('video');
+                if (v.paused) { v.play(); this.reelPaused = false; } else { v.pause(); this.reelPaused = true; }
+            },
+            syncReelSound() { this.reelVideos().forEach(v => { v.muted = this.reelMuted; }); },
+            reelTime(e) {
+                const v = e.target, bar = v.parentElement.querySelector('.reel-bar i');
+                if (bar && v.duration) bar.style.width = `${(v.currentTime / v.duration) * 100}%`;
+            },
             service() { return this.services.find(s => s.id === this.sel); },
             priceOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service) ? promo.price : s.price; },
             depositOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service && promo.deposit !== undefined) ? promo.deposit : s.deposit; },

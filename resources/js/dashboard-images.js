@@ -1,10 +1,29 @@
-// Preview only: uploads still use the existing authenticated multipart forms.
+// Preview + light uploads: photos are shrunk in the browser (media-compress.js) before the
+// existing authenticated multipart form sends them.
+import { compressImage, formatBytes } from './media-compress';
+
+/** Photos bigger than this are not even opened (a decoded 100 MB image can freeze a phone). */
+const RAW_LIMIT_MB = 40;
+
 export function validateImages(files, maxMb, accepted = ['image/jpeg', 'image/png', 'image/webp']) {
     for (const file of files) {
         if (!accepted.includes(file.type)) return `${file.name}: elige una imagen con uno de los formatos indicados.`;
         if (file.size > maxMb * 1024 * 1024) return `${file.name}: supera el máximo de ${maxMb} MB.`;
     }
     return '';
+}
+
+/** Shrinks every photo, then checks the size limit on what will actually be uploaded. */
+export async function prepareImages(files, maxMb, accepted) {
+    for (const file of files) {
+        if (!accepted.includes(file.type)) return { error: `${file.name}: elige una imagen con uno de los formatos indicados.` };
+        if (file.size > RAW_LIMIT_MB * 1024 * 1024) return { error: `${file.name}: pesa ${formatBytes(file.size)}. Elige una foto de menos de ${RAW_LIMIT_MB} MB.` };
+    }
+    const ready = await Promise.all(files.map(file => compressImage(file)));
+    const error = validateImages(ready, maxMb, [...accepted, 'image/webp', 'image/jpeg']);
+    const before = files.reduce((sum, f) => sum + f.size, 0), after = ready.reduce((sum, f) => sum + f.size, 0);
+
+    return { files: ready, error, saved: before - after, before, after };
 }
 
 export function initImagePickers(root = document) {
@@ -22,7 +41,7 @@ export function initImagePickers(root = document) {
         const remove = picker.querySelector('[data-image-remove]');
         const initialStatus = status.textContent;
         const initialBadge = badge.textContent;
-        let files = [], urls = [];
+        let files = [], urls = [], savedNote = '', preparing = 0;
         const syncFiles = () => {
             const transfer = new DataTransfer();
             files.forEach(file => transfer.items.add(file));
@@ -38,7 +57,7 @@ export function initImagePickers(root = document) {
             reset.hidden = !pending; save.hidden = !pending;
             badge.textContent = pending ? 'Sin guardar' : initialBadge;
             status.textContent = files.length
-                ? `${files.length === 1 ? 'Nueva imagen seleccionada' : `${files.length} fotos seleccionadas`}. Vista previa; pulsa «${picker.dataset.saveLabel}» para confirmar.`
+                ? `${files.length === 1 ? 'Nueva imagen seleccionada' : `${files.length} fotos seleccionadas`}${savedNote}. Vista previa; pulsa «${picker.dataset.saveLabel}» para confirmar.`
                 : remove?.checked ? 'Se quitará la imagen al guardar. Puedes deshacer este cambio.' : initialStatus;
             files.forEach(file => {
                 const figure = document.createElement('figure');
@@ -54,13 +73,20 @@ export function initImagePickers(root = document) {
             preview.classList.toggle('is-multiple', input.multiple);
         };
         picker.querySelector('[data-image-choose]').addEventListener('click', () => input.click());
-        input.addEventListener('change', () => {
+        input.addEventListener('change', async () => {
             const selected = Array.from(input.files);
             if (!selected.length) { syncFiles(); return; }
-            const message = validateImages(selected, Number(picker.dataset.maxMb), input.accept.split(','));
-            error.textContent = message; error.hidden = !message;
-            if (message) { syncFiles(); return; }
-            files = selected;
+            const run = ++preparing;
+            status.textContent = selected.length === 1 ? 'Optimizando la foto…' : `Optimizando ${selected.length} fotos…`;
+            save.disabled = true;
+            const result = await prepareImages(selected, Number(picker.dataset.maxMb), input.accept.split(','));
+            if (run !== preparing) return;   // a newer selection replaced this one
+            save.disabled = false;
+            error.textContent = result.error; error.hidden = !result.error;
+            if (result.error) { syncFiles(); render(); return; }
+            files = result.files;
+            savedNote = result.saved > 50 * 1024 ? ` (aligerada${files.length > 1 ? 's' : ''}: ${formatBytes(result.before)} → ${formatBytes(result.after)})` : '';
+            syncFiles();
             if (remove) remove.checked = false;
             render();
         });
@@ -70,6 +96,7 @@ export function initImagePickers(root = document) {
         });
         remove?.addEventListener('change', () => { files = []; input.value = ''; error.hidden = true; render(); });
         input.form?.addEventListener('submit', event => {
+            if (preparing && save.disabled) { event.preventDefault(); return; }
             if (event.defaultPrevented || (!files.length && !remove?.checked)) return;
             status.textContent = 'Enviando cambios… Espera la confirmación antes de salir.';
             picker.setAttribute('aria-busy', 'true');

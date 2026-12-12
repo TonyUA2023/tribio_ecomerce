@@ -44,7 +44,7 @@ class PromotionController extends Controller
     {
         $store = $this->shop();
         $data = $this->validated($request, $store);
-        $data['image_path'] = $request->hasFile('image') ? $request->file('image')->store("barberia/{$store->id}/promos", 'public') : null;
+        $data['image_path'] = $request->hasFile('image') ? \App\Services\Media\ImageOptimizer::store($request->file('image'), "barberia/{$store->id}/promos") : null;
         $store->barberPromotions()->create($data);
 
         return redirect()->route('dashboard.barberia.promociones.index')->with('success', 'Promoción creada. Ya aparece como banner en tu página.');
@@ -65,7 +65,7 @@ class PromotionController extends Controller
             if ($promocion->image_path) {
                 Storage::disk('public')->delete($promocion->image_path);
             }
-            $data['image_path'] = $request->hasFile('image') ? $request->file('image')->store("barberia/{$promocion->store_id}/promos", 'public') : null;
+            $data['image_path'] = $request->hasFile('image') ? \App\Services\Media\ImageOptimizer::store($request->file('image'), "barberia/{$promocion->store_id}/promos") : null;
         }
         $promocion->update($data);
 

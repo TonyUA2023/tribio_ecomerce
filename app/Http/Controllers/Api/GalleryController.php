@@ -32,7 +32,7 @@ class GalleryController extends Controller
 
         foreach ($request->file('images') as $i => $file) {
             $created[] = $store->galleryItems()->create([
-                'image_path' => $file->store("stores/{$store->id}/gallery", 'public'),
+                'image_path' => \App\Services\Media\ImageOptimizer::store($file, "stores/{$store->id}/gallery"),
                 'type'       => $request->input('type', 'photo'),
                 'sort_order' => $last + $i + 1,
                 'is_active'  => true,

@@ -170,7 +170,7 @@ class BarberController extends Controller
             Storage::disk('public')->delete($barber->photo_path);
         }
 
-        return $request->file('photo')->store('barbers', 'public');
+        return \App\Services\Media\ImageOptimizer::store($request->file('photo'), 'barbers', maxSide: 600);
     }
 
     private function own(Barber $barber): void

@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Dashboard;
 
 use App\Http\Controllers\Controller;
 use App\Models\GalleryItem;
+use App\Services\Media\ImageOptimizer;
+use App\Services\Media\VideoProbe;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -31,7 +33,7 @@ class GalleryController extends Controller
         $lastOrder = $store->galleryItems()->max('sort_order') ?? -1;
 
         foreach ($request->file('images') as $i => $file) {
-            $path = $file->store("stores/{$store->id}/gallery", 'public');
+            $path = ImageOptimizer::store($file, "stores/{$store->id}/gallery");
             $store->galleryItems()->create([
                 'image_path'  => $path,
                 'type'        => $request->type ?? 'photo',
@@ -43,26 +45,56 @@ class GalleryController extends Controller
         return back()->with('success', count($request->file('images')) . ' imágenes subidas correctamente.');
     }
 
-    /** Barbershops: short videos of their work (mp4/webm/mov, up to 50 MB). */
+    /**
+     * Barbershops: reels of their work. The browser cuts them to 5 minutes, shrinks them to 720p
+     * and sends a cover image (resources/js/reel-uploader.js); here the same limits are enforced
+     * for anything that arrives without that preparation.
+     */
     public function storeVideo(Request $request)
     {
         $store = $this->getStore();
         abort_unless($store->isBarbershop(), 404);
+        $maxKb = GalleryItem::REEL_MAX_MB * 1024;
         $request->validate([
-            'video' => 'required|file|mimetypes:video/mp4,video/webm,video/quicktime|max:51200',
-            'title' => 'nullable|string|max:80',
-        ], ['video.max' => 'El video puede pesar hasta 50 MB.', 'video.mimetypes' => 'Sube un video MP4, WEBM o MOV.']);
-
-        $store->galleryItems()->create([
-            'image_path' => $request->file('video')->store("stores/{$store->id}/gallery", 'public'),
-            'title'      => $request->input('title'),
-            'type'       => 'photo',
-            'media_type' => 'video',
-            'sort_order' => ($store->galleryItems()->max('sort_order') ?? -1) + 1,
-            'is_active'  => true,
+            'video'  => "required|file|mimetypes:video/mp4,video/webm,video/quicktime|max:{$maxKb}",
+            'poster' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
+            'title'  => 'nullable|string|max:80',
+        ], [
+            'video.max'       => 'El video pesa más de ' . GalleryItem::REEL_MAX_MB . ' MB. Recórtalo o súbelo desde el panel para que lo aligeremos.',
+            'video.mimetypes' => 'Sube un video MP4, WEBM o MOV.',
+            'video.uploaded'  => 'El video pesa demasiado para subirlo. Recórtalo a un reel de hasta 5 minutos.',
         ]);
 
-        return back()->with('success', 'Video subido. Ya aparece en tu página.');
+        $video = $request->file('video');
+        $seconds = VideoProbe::inspect($video->getRealPath())['duration'];
+        if ($seconds !== null && $seconds > GalleryItem::REEL_MAX_SECONDS + 1) {
+            $message = 'Tu video dura ' . GalleryItem::clock($seconds) . '. Los reels pueden durar hasta 5 minutos: elige la parte que quieres mostrar.';
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $message, 'errors' => ['video' => [$message]]], 422);
+            }
+            return back()->withErrors(['video' => $message])->withInput();
+        }
+
+        $dir = "stores/{$store->id}/gallery";
+        $item = $store->galleryItems()->create([
+            'image_path'  => $video->store($dir, 'public'),
+            'poster_path' => $request->hasFile('poster') ? ImageOptimizer::store($request->file('poster'), $dir, maxSide: 720) : null,
+            'title'       => $request->input('title'),
+            'type'        => 'photo',
+            'media_type'  => 'video',
+            'duration'    => $seconds !== null ? (int) round($seconds) : null,
+            'size_kb'     => (int) ceil($video->getSize() / 1024),
+            'sort_order'  => ($store->galleryItems()->max('sort_order') ?? -1) + 1,
+            'is_active'   => true,
+        ]);
+
+        $message = 'Reel subido. Ya aparece en tu página.';
+        if ($request->expectsJson()) {
+            session()->flash('success', $message);   // shown after the uploader reloads the page
+            return response()->json(['message' => $message, 'id' => $item->id, 'redirect' => route('dashboard.galeria.index')], 201);
+        }
+
+        return back()->with('success', $message);
     }
 
     public function destroy(GalleryItem $item)
@@ -70,10 +102,10 @@ class GalleryController extends Controller
         $store = $this->getStore();
         abort_if($item->store_id !== $store->id, 403);
 
-        Storage::disk('public')->delete($item->image_path);
+        Storage::disk('public')->delete(array_filter([$item->image_path, $item->poster_path]));
         $item->delete();
 
-        return back()->with('success', 'Imagen eliminada.');
+        return back()->with('success', $item->isVideo() ? 'Reel eliminado.' : 'Imagen eliminada.');
     }
 
     public function reorder(Request $request)
