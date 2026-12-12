@@ -90,8 +90,11 @@ class GalleryController extends Controller
 
         $message = 'Reel subido. Ya aparece en tu página.';
         if ($request->expectsJson()) {
-            session()->flash('success', $message);   // shown after the uploader reloads the page
-            return response()->json(['message' => $message, 'id' => $item->id, 'redirect' => route('dashboard.galeria.index')], 201);
+            if ($request->hasSession()) {
+                session()->flash('success', $message);   // shown after the uploader reloads the page
+            }
+            return response()->json(['message' => $message, 'id' => $item->id, 'redirect' => route('dashboard.galeria.index'),
+                'item' => new \App\Http\Resources\Mobile\GalleryItemResource($item)], 201);
         }
 
         return back()->with('success', $message);

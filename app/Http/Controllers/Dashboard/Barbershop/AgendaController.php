@@ -41,6 +41,12 @@ class AgendaController extends Controller
 
     public function index(Request $request)
     {
+        return view('dashboard.barberia.agenda.index', $this->dayData($request));
+    }
+
+    /** Everything about one day of the agenda (the web screen and the mobile app read the same data). */
+    public function dayData(Request $request): array
+    {
         $store = $this->shop();
         $day = $this->day($request->query('fecha'));
         $tz = Availability::tz();
@@ -93,7 +99,7 @@ class AgendaController extends Controller
             $windows = $this->availability->merge($workWindows);
         }
 
-        return view('dashboard.barberia.agenda.index', [
+        return [
             'store'        => $store,
             'day'          => $day,
             'isToday'      => $day->isSameDay(Availability::now()),
@@ -126,7 +132,7 @@ class AgendaController extends Controller
 
                 return ['barber' => $b, 'count' => $theirs->count(), 'done' => $theirs->where('status', Appointment::COMPLETED)->count(), 'total' => (float) $theirs->sum('price')];
             })->values() : collect(),
-        ]);
+        ];
     }
 
     /** New appointment made by the barber: walk-in, in person for another day, or by phone. */

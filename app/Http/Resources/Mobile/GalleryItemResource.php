@@ -16,6 +16,13 @@ class GalleryItemResource extends JsonResource
             'is_hero'    => $this->type === 'hero',
             'sort_order' => (int) $this->sort_order,
             'is_active'  => (bool) $this->is_active,
+            'media_type' => $this->media_type ?? 'image',
+            'is_video'   => $this->isVideo(),
+            'video_url'  => $this->isVideo() ? $this->image_url : null,
+            'poster_url' => $this->poster_url,
+            'duration'   => $this->duration !== null ? (int) $this->duration : null,
+            'size_kb'    => $this->size_kb !== null ? (int) $this->size_kb : null,
+            'title'      => $this->title,
         ];
     }
 }
