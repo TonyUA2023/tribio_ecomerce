@@ -19,7 +19,10 @@
         'name' => old('name', ''), 'phone' => old('phone', ''), 'source' => old('source', 'local'),
         'deposit' => old('deposit', 'waived'), 'method' => old('deposit_method', 'efectivo'), 'overbook' => (bool) old('overbook'),
         'open' => $errors->any() || session('error') ? true : false,
+        'barber' => (string) old('barber_id', $barber?->id ?? ''),
     ];
+    $keep = $barber ? ['barbero' => $barber->id] : [];
+    $whoseName = fn ($a) => $a->barber?->name ?? $team->first()?->name;
     $hour = (int) $now->format('G');
     $greeting = $hour < 12 ? 'Buenos días' : ($hour < 19 ? 'Buenas tardes' : 'Buenas noches');
     $firstName = \Illuminate\Support\Str::of(auth()->user()->name)->explode(' ')->first();
@@ -65,7 +68,7 @@
     <section class="bb-hero" aria-labelledby="bb-day-title">
         <div class="bb-hero-pole" aria-hidden="true"></div>
         <div class="bb-hero-main">
-            <p class="bb-eyebrow">{{ $greeting }}, {{ $firstName }}</p>
+            <p class="bb-eyebrow">{{ $greeting }}, {{ $firstName }}@if($barber) · Agenda de {{ $barber->name }}@endif</p>
             <h1 id="bb-day-title" class="bb-hero-title">
                 @if($isToday)<span>Hoy,</span> {{ $day->locale('es')->isoFormat('dddd D [de] MMMM') }}
                 @else{{ ucfirst($day->locale('es')->isoFormat('dddd D [de] MMMM')) }}@endif
@@ -80,12 +83,13 @@
         </div>
         <div class="bb-hero-side">
             <div class="bb-daynav">
-                <a href="{{ route('dashboard.barberia.agenda.index', ['fecha' => $day->subDay()->format('Y-m-d')]) }}" class="bb-daynav-btn" aria-label="Día anterior"><x-dashboard-icon name="chevron-left"/></a>
+                <a href="{{ route('dashboard.barberia.agenda.index', ['fecha' => $day->subDay()->format('Y-m-d')] + $keep) }}" class="bb-daynav-btn" aria-label="Día anterior"><x-dashboard-icon name="chevron-left"/></a>
                 <form method="GET" action="{{ route('dashboard.barberia.agenda.index') }}" class="bb-daynav-date">
                     <input type="date" name="fecha" value="{{ $day->format('Y-m-d') }}" onchange="this.form.submit()" aria-label="Ir a una fecha">
+                    @if($barber)<input type="hidden" name="barbero" value="{{ $barber->id }}">@endif
                 </form>
-                <a href="{{ route('dashboard.barberia.agenda.index', ['fecha' => $day->addDay()->format('Y-m-d')]) }}" class="bb-daynav-btn" aria-label="Día siguiente"><x-dashboard-icon name="chevron"/></a>
-                @unless($isToday)<a href="{{ route('dashboard.barberia.agenda.index') }}" class="bb-daynav-today">Hoy</a>@endunless
+                <a href="{{ route('dashboard.barberia.agenda.index', ['fecha' => $day->addDay()->format('Y-m-d')] + $keep) }}" class="bb-daynav-btn" aria-label="Día siguiente"><x-dashboard-icon name="chevron"/></a>
+                @unless($isToday)<a href="{{ route('dashboard.barberia.agenda.index', $keep) }}" class="bb-daynav-today">Hoy</a>@endunless
             </div>
             <div class="bb-hero-actions">
                 <button type="button" class="bb-btn bb-btn-outline" @click="walkIn()"><x-dashboard-icon name="scissors"/>Atender ahora</button>
@@ -164,6 +168,19 @@
         </article>
     </section>
 
+    @if($team->count() > 1)
+    <nav class="bb-team" aria-label="Agenda por barbero">
+        <a href="{{ route('dashboard.barberia.agenda.index', ['fecha' => $day->format('Y-m-d')]) }}" class="{{ $barber ? '' : 'is-on' }}" @if(!$barber) aria-current="page" @endif>
+            <span class="bb-team-all" aria-hidden="true">✂</span>Todo el equipo
+        </a>
+        @foreach($team as $member)
+            <a href="{{ route('dashboard.barberia.agenda.index', ['fecha' => $day->format('Y-m-d'), 'barbero' => $member->id]) }}" class="{{ $barber?->id === $member->id ? 'is-on' : '' }}" @if($barber?->id === $member->id) aria-current="page" @endif>
+                @if($member->photo_url)<img src="{{ $member->photo_url }}" alt="">@else<span aria-hidden="true">{{ $member->initials() }}</span>@endif{{ $member->name }}
+            </a>
+        @endforeach
+    </nav>
+    @endif
+
     <div class="bb-layout">
         {{-- Citas del día --}}
         <section class="bb-panel bb-timeline-panel" aria-labelledby="bb-list-title" x-data="{ filter: 'all' }">
@@ -217,6 +234,7 @@
                                     @if($a->status === Appointment::COMPLETED && $a->balance_paid_at)<em class="is-ok">Cobrado ({{ $methods[$a->balance_method] ?? $a->balance_method }})</em>@endif
                                 </p>
                                 <p class="bb-appt-meta">
+                                    @if($team->isNotEmpty() && !$barber)<span class="bb-appt-barber"><x-dashboard-icon name="scissors"/>{{ $whoseName($a) }}</span>@endif
                                     <span>{{ $sources[$a->source] ?? $a->source }}</span>
                                     @if($waPhone)<a href="https://wa.me/{{ $waPhone }}" target="_blank" rel="noopener"><x-dashboard-icon name="chat"/>{{ $a->customer_phone }}</a>@endif
                                     @if($a->notes)<span class="bb-note">“{{ $a->notes }}”</span>@endif
@@ -245,6 +263,15 @@
                             @endif
                             @if(in_array($a->status, [Appointment::CONFIRMED, Appointment::PENDING_PAYMENT]) && $past)
                                 <form method="POST" action="{{ route('dashboard.barberia.citas.update', $a) }}">@csrf @method('PATCH')<input type="hidden" name="action" value="no_show"><button class="bb-btn bb-btn-line">No vino</button></form>
+                            @endif
+                            @if($team->count() > 1)
+                                <form method="POST" action="{{ route('dashboard.barberia.citas.update', $a) }}" class="bb-reassign">@csrf @method('PATCH')
+                                    <input type="hidden" name="action" value="reassign">
+                                    <select name="barber_id" class="bb-select" aria-label="Pasar a otro barbero" onchange="this.form.submit()">
+                                        <option value="">Pasar a…</option>
+                                        @foreach($team as $member)@if($member->id !== (int) ($a->barber_id ?? $team->first()->id))<option value="{{ $member->id }}">{{ $member->name }}</option>@endif @endforeach
+                                    </select>
+                                </form>
                             @endif
                             <form method="POST" action="{{ route('dashboard.barberia.citas.update', $a) }}" class="bb-cancel" onsubmit="const r = prompt('¿Por qué se cancela? (opcional)'); if (r === null) return false; this.reason.value = r;">@csrf @method('PATCH')
                                 <input type="hidden" name="action" value="cancel"><input type="hidden" name="reason">
@@ -298,6 +325,21 @@
                     <button type="button" class="bb-btn bb-btn-gold" @click="navigator.clipboard.writeText(@js($store->url)).then(() => { copied = true; setTimeout(() => copied = false, 2000) })" x-text="copied ? '¡Enlace copiado!' : 'Copiar enlace'">Copiar enlace</button>
                     <a href="https://wa.me/?text={{ rawurlencode('Reserva tu corte aquí: ' . $store->url) }}" target="_blank" rel="noopener" class="bb-btn bb-btn-outline"><x-dashboard-icon name="chat"/>Compartir</a>
                 </div>
+            </section>
+            @endif
+
+            @if($byBarber->isNotEmpty())
+            <section class="bb-panel">
+                <header class="bb-panel-head"><div><h2>Tu equipo {{ $isToday ? 'hoy' : 'este día' }}</h2><p>Citas y lo que suman</p></div></header>
+                <ul class="bb-team-stats">
+                    @foreach($byBarber as $row)
+                        <li>
+                            <a href="{{ route('dashboard.barberia.agenda.index', ['fecha' => $day->format('Y-m-d'), 'barbero' => $row['barber']->id]) }}">{{ $row['barber']->name }}</a>
+                            <span>{{ $row['count'] }} {{ $row['count'] === 1 ? 'cita' : 'citas' }}{{ $row['done'] ? ' · ' . $row['done'] . ' atendida' . ($row['done'] === 1 ? '' : 's') : '' }}</span>
+                            <b>S/ {{ number_format($row['total'], 2) }}</b>
+                        </li>
+                    @endforeach
+                </ul>
             </section>
             @endif
 
@@ -380,6 +422,16 @@
                 </select>
             </div>
 
+            @if($team->isNotEmpty())
+            <div>
+                <label class="input-label" for="ag-barber">Barbero</label>
+                <select id="ag-barber" name="barber_id" class="input-field" x-model="barber">
+                    <option value="">Cualquiera (el que esté libre)</option>
+                    @foreach($team as $member)<option value="{{ $member->id }}">{{ $member->name }}</option>@endforeach
+                </select>
+            </div>
+            @endif
+
             <div class="grid grid-cols-2 gap-2" x-show="!walkInMode">
                 <div><label class="input-label" for="ag-date">Fecha</label><input id="ag-date" type="date" name="date" class="input-field" x-model="date"></div>
                 <div><label class="input-label" for="ag-time">Hora</label><input id="ag-time" type="time" name="time" class="input-field" x-model="time" step="300"></div>
@@ -443,6 +495,7 @@
             init() {
                 this.$watch('service', () => this.loadSlots());
                 this.$watch('date', () => this.loadSlots());
+                this.$watch('barber', () => this.loadSlots());
                 if (this.open) this.loadSlots();
             },
             openForm() { this.walkInMode = false; this.open = true; this.loadSlots(); },
@@ -456,7 +509,7 @@
                 if (this.walkInMode || !this.service || !this.date) return;
                 this.loading = true;
                 try {
-                    const r = await fetch(`${urls.slots}?servicio=${this.service}&fecha=${this.date}`, { headers: { Accept: 'application/json' } });
+                    const r = await fetch(`${urls.slots}?servicio=${this.service}&fecha=${this.date}${this.barber ? '&barbero=' + this.barber : ''}`, { headers: { Accept: 'application/json' } });
                     this.slots = r.ok ? (await r.json()).slots : [];
                 } catch (e) { this.slots = []; }
                 this.loading = false;

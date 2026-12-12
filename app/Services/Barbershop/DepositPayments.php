@@ -199,7 +199,7 @@ class DepositPayments
             $revivable = in_array($appointment->status, [Appointment::PENDING_PAYMENT, Appointment::CANCELLED], true)
                 && $appointment->starts_at->isFuture()
                 && ($appointment->status === Appointment::PENDING_PAYMENT && $appointment->hold_expires_at?->isFuture()
-                    || $this->availability->hasRoom($store, CarbonImmutable::instance($appointment->starts_at), (int) $appointment->duration_minutes, $appointment->id));
+                    || $this->availability->hasRoom($store, CarbonImmutable::instance($appointment->starts_at), (int) $appointment->duration_minutes, $appointment->id, $appointment->barber_id));
 
             if ($revivable) {
                 $appointment->update($paid + ['status' => Appointment::CONFIRMED, 'cancelled_at' => null, 'cancel_reason' => null]);

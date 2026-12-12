@@ -32,7 +32,7 @@ class GalleryController extends Controller
 
         foreach ($request->file('images') as $i => $file) {
             $created[] = $store->galleryItems()->create([
-                'image_path' => $file->store("stores/{$store->id}/gallery", 'public'),
+                'image_path' => \App\Services\Media\ImageOptimizer::store($file, "stores/{$store->id}/gallery"),
                 'type'       => $request->input('type', 'photo'),
                 'sort_order' => $last + $i + 1,
                 'is_active'  => true,
@@ -48,10 +48,10 @@ class GalleryController extends Controller
     public function destroy(int $id): JsonResponse
     {
         $item = $this->currentStore()->galleryItems()->findOrFail($id);
-        Storage::disk('public')->delete($item->image_path);
+        Storage::disk('public')->delete(array_filter([$item->image_path, $item->poster_path]));
         $item->delete();
 
-        return response()->json(['message' => 'Imagen eliminada.']);
+        return response()->json(['message' => $item->isVideo() ? 'Reel eliminado.' : 'Imagen eliminada.']);
     }
 
     public function toggleHero(int $id): JsonResponse

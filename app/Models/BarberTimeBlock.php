@@ -14,7 +14,7 @@ class BarberTimeBlock extends Model
     public const KIND_CLOSED = 'closed';
     public const KIND_OPEN = 'open';
 
-    protected $fillable = ['store_id', 'staff_user_id', 'kind', 'starts_at', 'ends_at', 'weekly', 'repeat_until', 'reason', 'created_by'];
+    protected $fillable = ['store_id', 'barber_id', 'staff_user_id', 'kind', 'starts_at', 'ends_at', 'weekly', 'repeat_until', 'reason', 'created_by'];
 
     protected $casts = [
         'starts_at'    => 'datetime',
@@ -26,6 +26,12 @@ class BarberTimeBlock extends Model
     public function store()
     {
         return $this->belongsTo(Store::class);
+    }
+
+    /** null = the whole shop (every barber). */
+    public function barber()
+    {
+        return $this->belongsTo(Barber::class);
     }
 
     /**

@@ -344,7 +344,7 @@ class BarbershopLoyaltyPromoTest extends TestCase
         $this->actingAs($this->owner)->post(route('dashboard.galeria.toggle-hero', $item))->assertStatus(422);
 
         auth()->logout();
-        $this->get(route('store.show', $this->store->slug))->assertOk()->assertSee('<video class="auto-video"', false);
+        $this->get(route('store.show', $this->store->slug))->assertOk()->assertSee('class="reel-preview"', false);
 
         $this->actingAs($this->owner)->post(route('dashboard.galeria.video'), ['video' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf')])
             ->assertSessionHasErrors('video');

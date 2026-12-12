@@ -58,13 +58,8 @@ class AuthController extends Controller
                 'role' => $user->role,
                 'phone' => $user->phone,
             ],
-            'store' => $currentStore ? [
-                'id' => $currentStore->id,
-                'name' => $currentStore->name,
-                'slug' => $currentStore->slug,
-                'status' => $currentStore->status,
-                'logo_url' => $currentStore->logo_url,
-            ] : null,
+            // Same light identity as GET /user: the app opens the barbershop design when is_barbershop.
+            'store' => $currentStore ? new \App\Http\Resources\Mobile\StoreSummaryResource($currentStore) : null,
         ]);
     }
 

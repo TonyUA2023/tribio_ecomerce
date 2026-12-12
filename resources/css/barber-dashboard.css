@@ -84,6 +84,7 @@
 .barber-theme.dashboard-workspace :is(.text-white\/40, .text-white\/30) { color: #857a6b !important; }
 .barber-theme .dash-content .glass-card h2 { font-family: var(--bb-display); font-weight: 700; letter-spacing: -.2px; }
 .barber-theme .bb-tile { background: linear-gradient(160deg, #2a2119, var(--bb-ink)); box-shadow: inset 0 0 0 1px #c9a35b44; }
+.barber-theme .bb-initials { color: var(--bb-gold) !important; letter-spacing: .04em; }
 
 /* Agenda — the barber's home. */
 .bb-agenda { display: grid; gap: 20px; }
@@ -323,3 +324,64 @@
 
 /* Servicios: the ▲▼ reorder buttons stay small. */
 .barber-theme.dashboard-workspace .btn-ghost.py-0 { min-height: 30px; height: 30px; padding-inline: 10px; }
+
+/* Choice pills (barber schedule: shop hours / own hours). */
+.barber-theme .bb-choice { padding: 9px 14px; border-radius: 999px; border: 1px solid var(--bb-line); font-size: 13px; font-weight: 700; color: var(--bb-ink); background: #fff; cursor: pointer; }
+.barber-theme .bb-choice.is-on { border-color: var(--bb-gold-deep); background: #f8f1e3; color: var(--bb-gold-deep); }
+
+/* Team: agenda per barber */
+.barber-theme .bb-team { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 12px; scrollbar-width: none; }
+.barber-theme .bb-team a { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 6px 14px 6px 6px; border-radius: 999px; border: 1px solid var(--bb-line); background: #fff; color: var(--bb-ink); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.barber-theme .bb-team a.is-on { background: var(--bb-ink); border-color: var(--bb-ink); color: #f6f2eb; }
+.barber-theme .bb-team img, .barber-theme .bb-team span { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; font-size: 11px; background: #f3ead9; color: var(--bb-gold-deep); }
+.barber-theme .bb-team a.is-on span { background: var(--bb-gold); color: var(--bb-ink); }
+.barber-theme .bb-appt-barber { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--bb-gold-deep); }
+.barber-theme .bb-appt-barber svg { width: 13px; height: 13px; }
+.barber-theme .bb-team-stats { display: grid; gap: 2px; }
+.barber-theme .bb-team-stats li { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 9px 0; border-bottom: 1px solid var(--bb-line); }
+.barber-theme .bb-team-stats li:last-child { border-bottom: 0; }
+.barber-theme .bb-team-stats a { font-weight: 700; color: var(--bb-ink); }
+.barber-theme .bb-team-stats span { grid-column: 1; font-size: 12px; color: var(--bb-muted); }
+.barber-theme .bb-team-stats b { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 14px; }
+
+/* ── Reels (Fotos y videos) ─────────────────────────────────────────── */
+.barber-theme .reel-up-pick { border: 2px dashed #d9c9a8; border-radius: 18px; padding: 34px 20px; text-align: center; background: linear-gradient(180deg, #fffdf9, #f8f1e4); transition: border-color .15s, background .15s; }
+.barber-theme .reel-up-pick.is-over { border-color: var(--bb-gold); background: #f5ead2; }
+.barber-theme .reel-up-icon { display: grid; place-items: center; width: 58px; height: 58px; margin: 0 auto 10px; border-radius: 16px; font-size: 28px; background: var(--bb-ink); box-shadow: inset 0 0 0 1px #c9a35b55; }
+.barber-theme .reel-up-editor { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 22px; align-items: start; }
+.barber-theme .reel-up-stage { position: relative; aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden; background: var(--bb-ink); box-shadow: 0 18px 40px -20px #16120e99; }
+.barber-theme .reel-up-stage video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.barber-theme .reel-up-mute { position: absolute; left: 10px; bottom: 10px; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #16120ecc; color: #fff !important; }
+.barber-theme .reel-up-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.barber-theme .reel-up-warn { padding: 10px 12px; border-radius: 12px; font-size: 13px; background: #fff4dc; color: #7a5410; border: 1px solid #f0d9a6; }
+.barber-theme .reel-up-error { margin-top: 10px; padding: 10px 12px; border-radius: 12px; font-size: 13px; background: #fdecea; color: #9b2620; border: 1px solid #f5c6c2; }
+.barber-theme .reel-up-track { position: relative; height: 56px; border-radius: 12px; overflow: hidden; background: #2a2119; }
+.barber-theme .reel-up-strip { position: absolute; inset: 0; display: flex; }
+.barber-theme .reel-up-strip img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; }
+.barber-theme .reel-up-shade { position: absolute; inset: 0; background: #16120e99; }
+.barber-theme .reel-up-selection { position: absolute; top: 0; bottom: 0; border: 3px solid var(--bb-gold); border-radius: 10px; box-shadow: 0 0 0 9999px #16120e00; background: transparent; backdrop-filter: brightness(1.9); -webkit-backdrop-filter: brightness(1.9); pointer-events: none; }
+.barber-theme .reel-up-playhead { position: absolute; top: 4px; bottom: 4px; width: 2px; background: #fff; border-radius: 2px; pointer-events: none; transform: translateX(-1px); }
+.barber-theme .reel-up-track input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; pointer-events: none; -webkit-appearance: none; appearance: none; }
+.barber-theme .reel-up-track input[type=range]::-webkit-slider-runnable-track { background: transparent; height: 100%; }
+.barber-theme .reel-up-track input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 16px; height: 56px; border-radius: 6px; background: var(--bb-gold); box-shadow: 0 0 0 2px #16120e; cursor: ew-resize; }
+.barber-theme .reel-up-track input[type=range]::-moz-range-track { background: transparent; }
+.barber-theme .reel-up-track input[type=range]::-moz-range-thumb { pointer-events: auto; width: 16px; height: 52px; border: 0; border-radius: 6px; background: var(--bb-gold); box-shadow: 0 0 0 2px #16120e; cursor: ew-resize; }
+.barber-theme .reel-up-track input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px #16120e, 0 0 0 5px var(--bb-gold-soft); }
+.barber-theme .reel-up-bar { height: 10px; border-radius: 999px; background: #efe5d3; overflow: hidden; }
+.barber-theme .reel-up-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--bb-gold-deep), var(--bb-gold)); transition: width .25s ease; }
+.barber-theme .reel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.barber-theme .reel-card { position: relative; aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden; background: var(--bb-ink); box-shadow: 0 14px 30px -18px #16120e88; }
+.barber-theme .reel-card :is(img, video) { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s ease; }
+.barber-theme .reel-card:hover :is(img, video) { transform: scale(1.04); }
+.barber-theme .reel-card::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #16120e88 0, transparent 28%, transparent 60%, #16120ecc 100%); pointer-events: none; }
+.barber-theme .reel-card-top { position: absolute; z-index: 1; top: 10px; left: 10px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #16120ebb; color: #fff !important; }
+.barber-theme .reel-card-title { position: absolute; z-index: 1; left: 12px; right: 12px; bottom: 52px; font-size: 13px; font-weight: 700; color: #fff !important; text-shadow: 0 1px 6px #000a; }
+.barber-theme .reel-card-actions { position: absolute; z-index: 1; left: 10px; right: 10px; bottom: 10px; display: flex; gap: 6px; }
+.barber-theme .reel-card-actions form { flex: 1; }
+.barber-theme .reel-card-btn { display: block; width: 100%; flex: 1; padding: 7px 0; border-radius: 10px; text-align: center; font-size: 12px; font-weight: 700; background: #fffdf9; color: var(--bb-ink) !important; }
+.barber-theme .reel-card-btn.is-danger { background: #16120ecc; color: #ffb4ad !important; }
+@media (max-width: 640px) {
+    .barber-theme .reel-up-editor { grid-template-columns: 1fr; }
+    .barber-theme .reel-up-stage { max-width: 240px; margin: 0 auto; width: 100%; }
+}
+.barber-theme .reel-up[data-state="working"] .reel-up-warn { display: none; }

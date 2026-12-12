@@ -9,7 +9,7 @@ class BarberHour extends Model
 {
     public const DAYS = [1 => 'Lunes', 2 => 'Martes', 3 => 'Miércoles', 4 => 'Jueves', 5 => 'Viernes', 6 => 'Sábado', 0 => 'Domingo'];
 
-    protected $fillable = ['store_id', 'staff_user_id', 'weekday', 'opens_at', 'closes_at'];
+    protected $fillable = ['store_id', 'barber_id', 'staff_user_id', 'weekday', 'opens_at', 'closes_at'];
 
     protected $casts = ['weekday' => 'integer'];
 

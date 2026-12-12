@@ -3,6 +3,7 @@
 namespace App\Services\Barbershop;
 
 use App\Models\Appointment;
+use App\Models\Barber;
 use App\Models\BarberService;
 use App\Models\BarberTimeBlock;
 use App\Models\Store;
@@ -13,8 +14,11 @@ use Illuminate\Support\Collection;
  * Which start times a barbershop can take for a service on a given day.
  *
  * Open windows = weekly hours of that weekday + "open" extra blocks − "closed" blocks.
- * A start time fits when the whole service fits inside one window and, during it, fewer
- * appointments than the shop's capacity are taking up the chairs (see Appointment::occupying).
+ * Two ways of working, chosen by the shop itself:
+ *  - No barbers added (one barber, or a team that isn't picked): one agenda; a start time fits when the
+ *    whole service fits inside one window and fewer appointments than the shop's capacity overlap it.
+ *  - Barbers added: each barber has their own agenda (the shop's hours or their own, the shop's time
+ *    off plus their own) and takes one customer at a time. "Cualquiera" = any barber who is free.
  * Everything is computed in the shop's wall-clock time (America/Lima) and stored in the app's timezone.
  */
 class Availability
@@ -46,11 +50,14 @@ class Availability
      *
      * @return list<array{0: CarbonImmutable, 1: CarbonImmutable}>
      */
-    public function windows(Store $store, CarbonImmutable $day, ?Collection $blocks = null): array
+    public function windows(Store $store, CarbonImmutable $day, ?Collection $blocks = null, ?Barber $barber = null): array
     {
         $day = $day->setTimezone(self::tz())->startOfDay();
         $windows = [];
-        foreach ($store->barberHours->where('weekday', $day->dayOfWeek)->whereNull('staff_user_id') as $hour) {
+        $hours = $store->barberHours->where('weekday', $day->dayOfWeek)->whereNull('staff_user_id');
+        // A barber with their own schedule uses it; the rest work the shop's hours.
+        $hours = $barber?->own_hours ? $hours->where('barber_id', $barber->id) : $hours->whereNull('barber_id');
+        foreach ($hours as $hour) {
             $open = $day->setTimeFromTimeString($hour->opens());
             $close = $day->setTimeFromTimeString($hour->closes());
             if ($close > $open) {
@@ -60,6 +67,8 @@ class Availability
 
         // Blocks may cover more days (days() loads them once for the whole range): occurrenceOn() picks this day's.
         $blocks ??= $this->blocksAround($store, $day);
+        // The shop's blocks apply to everyone; a barber's own blocks only to them.
+        $blocks = $blocks->filter(fn (BarberTimeBlock $b) => $b->barber_id === null || ($barber && (int) $b->barber_id === (int) $barber->id));
         foreach ($blocks->where('kind', BarberTimeBlock::KIND_OPEN) as $block) {
             if ($range = $block->occurrenceOn($day)) {
                 $windows[] = $range;
@@ -82,11 +91,62 @@ class Availability
      * @param  bool  $online  true applies the online rules (minimum notice, how far ahead); the barber at the shop skips them.
      * @return list<string>
      */
-    public function slots(Store $store, BarberService $service, CarbonImmutable $day, bool $online = true, ?int $ignoreAppointmentId = null): array
+    public function slots(Store $store, BarberService $service, CarbonImmutable $day, bool $online = true, ?int $ignoreAppointmentId = null, ?int $barberId = null): array
     {
         $day = $day->setTimezone(self::tz())->startOfDay();
 
-        return $this->daySlots($store, $service, $day, $online, fn () => $this->occupying($store, $day, $ignoreAppointmentId), fn () => $this->blocksAround($store, $day));
+        return $this->daySlots($store, $service, $day, $online, fn () => $this->occupying($store, $day, $ignoreAppointmentId), fn () => $this->blocksAround($store, $day), $barberId);
+    }
+
+    /**
+     * Barbers who can take this service at $start (with the online rules when $online), the least busy
+     * that day first. Empty for a shop without barbers.
+     *
+     * @return Collection<int, Barber>
+     */
+    public function freeBarbers(Store $store, BarberService $service, CarbonImmutable $start, bool $online = true, ?int $ignoreAppointmentId = null): Collection
+    {
+        $start = $start->setTimezone(self::tz());
+        $day = $start->startOfDay();
+        $booked = $this->occupying($store, $day, $ignoreAppointmentId);
+        $blocks = $this->blocksAround($store, $day);
+        $time = $start->format('H:i');
+
+        return $this->byLoad($store->bookingTeam()->filter(fn (Barber $barber) => in_array($time,
+            $this->daySlots($store, $service, $day, $online, fn () => $booked, fn () => $blocks, $barber->id), true)), $booked, $day);
+    }
+
+    /**
+     * For a booking made at the shop (opening hours don't apply): the barber asked for if they are
+     * free, or else any free barber — preferring those working at that time, then the least busy.
+     * Null when nobody is free (or the shop has no barbers).
+     */
+    public function barberWithRoom(Store $store, CarbonImmutable $start, int $minutes, ?int $ignoreAppointmentId = null, ?int $barberId = null): ?Barber
+    {
+        $start = $start->setTimezone(self::tz());
+        $end = $start->addMinutes($minutes);
+        $booked = $this->occupying($store, $start->startOfDay(), $ignoreAppointmentId);
+        $team = $store->bookingTeam();
+        $candidates = $barberId ? $team->where('id', $barberId) : $team;
+        $free = $candidates->filter(fn (Barber $b) => $this->busiest($booked->where(2, $b->id), $start, $end) === 0);
+        if ($free->isEmpty()) {
+            return null;
+        }
+        $blocks = $this->blocksAround($store, $start->startOfDay());
+        $working = $free->filter(fn (Barber $b) => collect($this->windows($store, $start, $blocks, $b))
+            ->contains(fn ($w) => $w[0] <= $start && $w[1] >= $end));
+
+        return $this->byLoad($working->isNotEmpty() ? $working : $free, $booked, $start->startOfDay())->first();
+    }
+
+    /** Least appointments that day first (keeps the team balanced), then the shop's order. */
+    private function byLoad(Collection $barbers, Collection $booked, CarbonImmutable $day): Collection
+    {
+        $from = $day;
+        $to = $day->addDay();
+        $load = $booked->filter(fn (array $a) => $a[0] < $to && $a[1] > $from)->countBy(fn (array $a) => $a[2]);
+
+        return $barbers->sortBy(fn (Barber $b) => [$load[$b->id] ?? 0, $b->sort_order, $b->id])->values();
     }
 
     /**
@@ -94,7 +154,7 @@ class Availability
      * @param  \Closure(): Collection  $blocks  time blocks covering the day
      * @return list<string>
      */
-    private function daySlots(Store $store, BarberService $service, CarbonImmutable $day, bool $online, \Closure $booked, \Closure $blocks): array
+    private function daySlots(Store $store, BarberService $service, CarbonImmutable $day, bool $online, \Closure $booked, \Closure $blocks, ?int $barberId = null): array
     {
         $now = self::now();
         if ($online && ($day > $now->startOfDay()->addDays($store->bookingSetting('max_days_ahead')) || $day < $now->startOfDay())) {
@@ -104,6 +164,36 @@ class Availability
         $step = max(5, $store->bookingSetting('slot_minutes'));
         $duration = max(5, (int) $service->duration_minutes);
         $earliest = $online ? $now->addMinutes($store->bookingSetting('min_notice_minutes')) : $now->subYears(10);
+
+        $team = $store->bookingTeam();
+        if ($barberId && !$team->contains('id', $barberId)) {
+            return []; // an inactive barber (or one of another shop) takes no bookings
+        }
+        if ($team->isNotEmpty()) {
+            // Each barber: their windows, their appointments, one customer at a time. "Cualquiera" = the union.
+            $blocks = $blocks();
+            $bookedAll = null;
+            $slots = [];
+            foreach ($barberId ? $team->where('id', $barberId) : $team as $barber) {
+                $windows = $this->windows($store, $day, $blocks, $barber);
+                if (!$windows) {
+                    continue;
+                }
+                $bookedAll ??= $booked();
+                $mine = $bookedAll->where(2, $barber->id);
+                foreach ($windows as [$open, $close]) {
+                    for ($start = $open; $start->addMinutes($duration) <= $close; $start = $start->addMinutes($step)) {
+                        if ($start >= $earliest && $this->busiest($mine, $start, $start->addMinutes($duration)) === 0) {
+                            $slots[$start->format('H:i')] = true;
+                        }
+                    }
+                }
+            }
+            ksort($slots);
+
+            return array_map('strval', array_keys($slots));
+        }
+
         $windows = $this->windows($store, $day, $blocks());
         if (!$windows) {
             return [];
@@ -126,9 +216,12 @@ class Availability
     }
 
     /** Can one more appointment of $minutes start at $start (ignoring opening hours: the barber may squeeze one in)? */
-    public function hasRoom(Store $store, CarbonImmutable $start, int $minutes, ?int $ignoreAppointmentId = null): bool
+    public function hasRoom(Store $store, CarbonImmutable $start, int $minutes, ?int $ignoreAppointmentId = null, ?int $barberId = null): bool
     {
         $start = $start->setTimezone(self::tz());
+        if ($store->bookingTeam()->isNotEmpty()) {
+            return $this->barberWithRoom($store, $start, $minutes, $ignoreAppointmentId, $barberId) !== null;
+        }
         $booked = $this->occupying($store, $start->startOfDay(), $ignoreAppointmentId);
 
         return $this->busiest($booked, $start, $start->addMinutes($minutes)) < max(1, $store->bookingSetting('capacity'));
@@ -141,7 +234,7 @@ class Availability
      *
      * @return list<array{date: string, slots: int, times: list<string>}>
      */
-    public function days(Store $store, BarberService $service, int $count = 14): array
+    public function days(Store $store, BarberService $service, int $count = 14, ?int $barberId = null): array
     {
         $today = self::now()->startOfDay();
         $count = max(0, min($count, $store->bookingSetting('max_days_ahead') + 1));
@@ -159,7 +252,7 @@ class Availability
             $from = $day->subHours(12);
             $to = $day->addDay()->addHours(12);
             $times = $this->daySlots($store, $service, $day, true,
-                fn () => $booked->filter(fn (array $a) => $a[0] < $to && $a[1] > $from)->values(), fn () => $blocks);
+                fn () => $booked->filter(fn (array $a) => $a[0] < $to && $a[1] > $from)->values(), fn () => $blocks, $barberId);
             $days[] = ['date' => $day->format('Y-m-d'), 'slots' => count($times), 'times' => $times];
         }
 
@@ -175,15 +268,19 @@ class Availability
     /** Appointments taking up time from the first day to the last (inclusive), with the same margin. */
     private function occupyingBetween(Store $store, CarbonImmutable $first, CarbonImmutable $last, ?int $ignoreId): Collection
     {
+        $team = $store->bookingTeam();
+
         return Appointment::where('store_id', $store->id)
             ->occupying()
             ->where('starts_at', '<', $last->addDay()->addHours(12)->setTimezone(config('app.timezone')))
             ->where('ends_at', '>', $first->subHours(12)->setTimezone(config('app.timezone')))
             ->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))
-            ->get(['id', 'starts_at', 'ends_at'])
+            ->get($team->isNotEmpty() ? ['id', 'starts_at', 'ends_at', 'barber_id'] : ['id', 'starts_at', 'ends_at'])
             ->map(fn (Appointment $a) => [
                 CarbonImmutable::instance($a->starts_at)->setTimezone(self::tz()),
                 CarbonImmutable::instance($a->ends_at)->setTimezone(self::tz()),
+                // [2] = whose agenda: an appointment from before the team existed belongs to the first barber.
+                $team->isNotEmpty() ? (int) ($a->barber_id ?? $team->first()->id) : null,
             ]);
     }
 
@@ -225,7 +322,7 @@ class Availability
     }
 
     /** @param list<array{0: CarbonImmutable, 1: CarbonImmutable}> $ranges */
-    private function merge(array $ranges): array
+    public function merge(array $ranges): array
     {
         usort($ranges, fn ($a, $b) => $a[0] <=> $b[0]);
         $merged = [];

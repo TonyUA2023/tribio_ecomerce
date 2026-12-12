@@ -149,7 +149,7 @@ class ServiceController extends Controller
             Storage::disk('public')->delete($service->image_path);
         }
 
-        return $request->file('image')->store('barberia/' . $this->shop()->id . '/servicios', 'public');
+        return \App\Services\Media\ImageOptimizer::store($request->file('image'), 'barberia/' . $this->shop()->id . '/servicios', maxSide: 1600);
     }
 
     private function own(BarberService $service): void

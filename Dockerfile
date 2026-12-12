@@ -20,7 +20,7 @@ WORKDIR /var/www/html
 
 # Instalar extensiones PHP necesarias usando instalador optimizado
 COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
-RUN install-php-extensions gd pdo_mysql zip
+RUN install-php-extensions gd pdo_mysql zip exif
 
 # Supervisor: mantiene Apache y el worker de colas (php artisan queue:work) corriendo
 # juntos en el mismo contenedor. Sin esto, todo lo que se encola (QUEUE_CONNECTION=

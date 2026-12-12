@@ -142,6 +142,64 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/marketing/google', [MarketingController::class, 'updateGoogle']);
         Route::post('/marketing/google/publicar', [MarketingController::class, 'publishGoogle']);
 
+        // Barbería (app móvil): lecturas propias; los cambios usan las mismas acciones del panel web
+        // (mismas reglas y mensajes), con su redirección convertida en JSON por FlashToJson.
+        Route::prefix('barberia')->middleware([\App\Http\Middleware\EnsureBarbershop::class, \App\Http\Middleware\FlashToJson::class])->group(function () {
+            $read = \App\Http\Controllers\Api\Barbershop\BarbershopController::class;
+            $agenda = \App\Http\Controllers\Dashboard\Barbershop\AgendaController::class;
+            $services = \App\Http\Controllers\Dashboard\Barbershop\ServiceController::class;
+            $barbers = \App\Http\Controllers\Dashboard\Barbershop\BarberController::class;
+            $schedule = \App\Http\Controllers\Dashboard\Barbershop\ScheduleController::class;
+            $club = \App\Http\Controllers\Dashboard\Barbershop\ClubController::class;
+            $promos = \App\Http\Controllers\Dashboard\Barbershop\PromotionController::class;
+            $customers = \App\Http\Controllers\Api\Barbershop\CustomerController::class;
+
+            Route::get('/agenda', [$read, 'agenda']);
+            Route::get('/agenda/horarios', [$agenda, 'slots'])->middleware('throttle:120,1');
+            Route::get('/agenda/clientes', [$agenda, 'customers'])->middleware('throttle:120,1');
+            Route::post('/citas', [$agenda, 'store'])->middleware('throttle:60,1');
+            Route::patch('/citas/{cita}', [$agenda, 'update'])->whereNumber('cita')->middleware('throttle:120,1');
+
+            Route::get('/clientes', [$customers, 'index']);
+            Route::get('/clientes/{contact}', [$customers, 'show'])->whereNumber('contact');
+            Route::put('/clientes/{contact}/nota', [$customers, 'notes'])->whereNumber('contact');
+
+            Route::get('/servicios', [$read, 'services']);
+            Route::post('/servicios', [$services, 'store']);
+            Route::put('/servicios/{servicio}', [$services, 'update'])->whereNumber('servicio');
+            Route::delete('/servicios/{servicio}', [$services, 'destroy'])->whereNumber('servicio');
+            Route::post('/servicios/{servicio}/visible', [$services, 'toggle'])->whereNumber('servicio');
+            Route::post('/servicios/{servicio}/mover', [$services, 'move'])->whereNumber('servicio');
+
+            Route::get('/barberos', [$read, 'barbers']);
+            Route::post('/barberos', [$barbers, 'store']);
+            Route::get('/barberos/{barbero}', [$read, 'barber'])->whereNumber('barbero');
+            Route::put('/barberos/{barbero}', [$barbers, 'update'])->whereNumber('barbero');
+            Route::delete('/barberos/{barbero}', [$barbers, 'destroy'])->whereNumber('barbero');
+            Route::post('/barberos/{barbero}/activo', [$barbers, 'toggle'])->whereNumber('barbero');
+            Route::post('/barberos/{barbero}/mover', [$barbers, 'move'])->whereNumber('barbero');
+
+            Route::get('/horario', [$read, 'schedule']);
+            Route::put('/horario', [$schedule, 'updateHours']);
+            Route::put('/horario/reglas', [$schedule, 'updateSettings']);
+            Route::post('/horario/bloqueos', [$schedule, 'storeBlock']);
+            Route::delete('/horario/bloqueos/{block}', [$schedule, 'destroyBlock'])->whereNumber('block');
+
+            Route::get('/club', [$read, 'club']);
+            Route::put('/club/reglas', [$club, 'updateSettings']);
+            Route::post('/club/miembros', [$club, 'add']);
+            Route::patch('/club/miembros/{membership}', [$club, 'update'])->whereNumber('membership');
+
+            Route::get('/promociones', [$read, 'promotions']);
+            Route::post('/promociones', [$promos, 'store']);
+            Route::put('/promociones/{promocion}', [$promos, 'update'])->whereNumber('promocion');
+            Route::delete('/promociones/{promocion}', [$promos, 'destroy'])->whereNumber('promocion');
+            Route::post('/promociones/{promocion}/activar', [$promos, 'toggle'])->whereNumber('promocion');
+
+            // Reels (mismo límite que el panel: hasta 5 minutos y 50 MB)
+            Route::post('/reels', [\App\Http\Controllers\Dashboard\GalleryController::class, 'storeVideo'])->middleware('throttle:20,1');
+        });
+
         // Mi cuenta
         Route::get('/cuenta', [AccountController::class, 'show']);
         Route::put('/cuenta/contrasena', [AccountController::class, 'updatePassword']);

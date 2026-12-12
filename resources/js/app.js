@@ -2,6 +2,9 @@ import './bootstrap';
 import './marketing';
 import './dashboard-images';
 
+// Reels (Dashboard → Fotos y videos): the video tools only download on the page that uses them.
+if (typeof document !== 'undefined' && document.querySelector('[data-reel-uploader]')) import('./reel-uploader');
+
 // Estudio de flyers (Dashboard → Marketing → Contenido): html-to-image solo se descarga al exportar.
 window.tribioExportFlyer = (...args) => import('./flyer-studio').then(module => module.exportFlyer(...args));
 import Swal from 'sweetalert2';

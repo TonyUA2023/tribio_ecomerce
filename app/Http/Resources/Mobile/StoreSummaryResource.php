@@ -17,6 +17,8 @@ class StoreSummaryResource extends JsonResource
             'status'   => $this->status,
             'logo_url' => $this->logo_url,
             'url'      => $this->url,
+            'business_type' => $this->isBarbershop() ? \App\Models\Store::BUSINESS_BARBERSHOP : 'general',
+            'is_barbershop' => $this->isBarbershop(),
         ];
     }
 }
