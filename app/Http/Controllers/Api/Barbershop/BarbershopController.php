@@ -205,7 +205,8 @@ class BarbershopController extends Controller
             'deposit_method'   => $a->deposit_method,
             'deposit_reference' => $a->deposit_reference,
             'deposit_reported' => $a->depositReported(),
-            'balance'          => $a->balance(),
+            // Still to collect at the shop: nothing once it was charged.
+            'balance'          => $a->balance_paid_at || $a->status === Appointment::COMPLETED ? 0.0 : $a->balance(),
             'balance_method'   => $a->balance_method,
             'promo_applied'    => (bool) $a->promo_applied,
             'reward_redeemed'  => (bool) $a->reward_redeemed,

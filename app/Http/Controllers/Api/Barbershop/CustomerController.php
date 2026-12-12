@@ -31,18 +31,20 @@ class CustomerController extends Controller
         $store = $this->currentStore();
         $completed = fn ($q) => $q->where('status', Appointment::COMPLETED);
         $filter = $request->input('filtro', 'todos');
+        // An appointment still to come (a completed one never counts as "next", even if it was dated ahead).
+        $ahead = fn ($q) => $q->whereIn('status', [Appointment::CONFIRMED, Appointment::PENDING_PAYMENT, Appointment::IN_SERVICE])->where('starts_at', '>', now());
         $members = $store->barberMemberships()->where('status', BarberMembership::ACTIVE)->select('contact_id');
 
         $query = $store->contacts()->search($request->input('q'))
             ->whereHas('appointments')
             ->withCount(['appointments as visits' => $completed])
             ->withMax(['appointments as last_visit' => $completed], 'starts_at')
-            ->withMin(['appointments as next_visit' => fn ($q) => $q->occupying()->where('starts_at', '>', now())], 'starts_at')
+            ->withMin(['appointments as next_visit' => $ahead], 'starts_at')
             ->when($filter === 'club', fn ($q) => $q->whereIn('id', $members))
             ->when($filter === 'frecuentes', fn ($q) => $q->whereHas('appointments', $completed, '>=', 3))
             ->when($filter === 'por_recuperar', fn ($q) => $q->whereHas('appointments', $completed)
                 ->whereDoesntHave('appointments', fn ($a) => $a->where(fn ($w) => $w->where('status', Appointment::COMPLETED)->where('starts_at', '>=', now()->subDays(self::AWAY_DAYS))
-                    ->orWhere(fn ($u) => $u->occupying()->where('starts_at', '>', now())))))
+                    ->orWhere(fn ($u) => $ahead($u)))))
             ->when($filter === 'nuevos', fn ($q) => $q->whereHas('appointments', $completed, '<=', 1))
             ->orderByDesc('last_visit')->orderByDesc('id');
 
