@@ -150,12 +150,32 @@
                     <li class="flex items-start justify-between gap-3 text-sm">
                         <span><b class="text-white">{{ $n['name'] }}</b><br><span class="text-white/50 text-xs">{{ $n['when'] }}</span></span>
                         @php $st = $notices['connected'] || $n['status'] === 'LINKED' ? $n['status'] : null; @endphp
+                        @if($n['status'] === 'OFF')
+                            <span class="badge badge-gray whitespace-nowrap">Apagado</span>
+                        @else
                         <span class="badge {{ in_array($st, ['APPROVED', 'LINKED'], true) ? 'badge-green' : ($st === 'PENDING' ? 'badge-gold' : ($st ? 'badge-red' : 'badge-gray')) }} whitespace-nowrap">
                             {{ $st === 'LINKED' ? 'Activo · tu WhatsApp' : ($st === 'APPROVED' ? 'Activo' : ($st === 'PENDING' ? 'En revisión' : ($st ? 'Rechazado' : 'Apagado'))) }}
                         </span>
+                        @endif
                     </li>
                 @endforeach
             </ul>
+
+            {{-- Un solo recordatorio: el dueño elige cuándo (o ninguno). La confirmación sale siempre, apenas la cita queda confirmada. --}}
+            <form method="POST" action="{{ route('dashboard.barberia.horario.reminder') }}" class="border-t border-white/10 pt-4 flex flex-wrap items-end gap-3">
+                @csrf @method('PUT')
+                <div class="flex-1 min-w-[200px]">
+                    <label class="input-label" for="s-reminder">Recordatorio por WhatsApp</label>
+                    <select id="s-reminder" name="reminder_minutes" class="input-field">
+                        @foreach($notices['reminder_options'] as $minutes => $label)
+                            <option value="{{ $minutes }}" @selected((int) old('reminder_minutes', $notices['reminder']) === (int) $minutes)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <p class="text-white/40 text-xs mt-1">Se envía uno solo por cita. Si el cliente reservó o pagó poco antes, no se le repite: la confirmación ya le dio la fecha y la hora.</p>
+                    @error('reminder_minutes')<p class="text-sm text-red-300">{{ $message }}</p>@enderror
+                </div>
+                <button type="submit" class="btn-primary text-sm">Guardar</button>
+            </form>
             @if($notices['connected'] && $notices['templates_ready'] && collect($notices['items'])->contains(fn ($n) => $n['status'] !== 'APPROVED'))
                 <a href="{{ route('dashboard.whatsapp.templates.index') }}" class="btn-ghost inline-block text-sm">Enviar plantillas a revisión de Meta</a>
             @endif
@@ -166,7 +186,7 @@
                     <div class="flex items-start justify-between gap-3">
                         <div>
                             <b class="text-white text-sm">Avisos desde tu propio WhatsApp</b>
-                            <p class="text-white/50 text-xs">Sin costo por mensaje. La confirmación y un recordatorio 30 minutos antes salen desde tu número, como si los escribieras tú, y tus clientes te responden en tu chat de siempre.</p>
+                            <p class="text-white/50 text-xs">Sin costo por mensaje. La confirmación y el recordatorio salen desde tu número, como si los escribieras tú, y tus clientes te responden en tu chat de siempre.</p>
                         </div>
                         <span class="badge {{ $l['status'] === 'open' ? 'badge-green' : ($l['status'] === 'pending' ? 'badge-gold' : ($l['status'] === 'close' ? 'badge-red' : 'badge-gray')) }} whitespace-nowrap">
                             {{ $l['status'] === 'open' ? 'Conectado' : ($l['status'] === 'pending' ? 'Falta escanear' : ($l['status'] === 'close' ? 'Desconectado' : 'Sin conectar')) }}
@@ -193,7 +213,7 @@
                                 @csrf
                                 <ul class="list-disc pl-5 text-xs text-white/60 space-y-1">
                                     <li>Es una conexión no oficial (como WhatsApp Web). WhatsApp podría restringir o bloquear tu número y Tribio no puede evitarlo. Activa la copia de seguridad de tus chats.</li>
-                                    <li>Solo salen dos avisos: la confirmación y el recordatorio 30 minutos antes, y solo a clientes que aceptaron recibirlos. Nunca promociones.</li>
+                                    <li>Solo salen dos avisos: la confirmación y un recordatorio (a la hora que elijas arriba), y solo a clientes que aceptaron recibirlos. Nunca promociones.</li>
                                     <li>Tribio no lee ni guarda tus chats ni tus contactos: solo envía estos avisos.</li>
                                     <li>Puedes desconectarlo cuando quieras desde aquí o desde tu celular (Dispositivos vinculados).</li>
                                 </ul>

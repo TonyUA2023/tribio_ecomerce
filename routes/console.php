@@ -75,13 +75,12 @@ Artisan::command('barbershop:notify', function (\App\Services\Barbershop\Appoint
         return;
     }
     $notifier->checkLinks();
-    $soon = $notifier->sendSoonReminders();
     $reminders = $notifier->sendReminders();
     $comeBack = $notifier->sendComeBack();
-    if ($soon || $reminders || $comeBack) {
-        $this->info("Recordatorios 30 min antes: {$soon} · Recordatorios el día antes: {$reminders} · Te toca volver: {$comeBack}");
+    if ($reminders || $comeBack) {
+        $this->info("Recordatorios: {$reminders} · Te toca volver: {$comeBack}");
     }
-})->purpose('Avisos por WhatsApp de barberías: recordatorio (30 min antes con el WhatsApp del barbero, o el día antes con Meta) y "te toca volver"');
+})->purpose('Avisos por WhatsApp de barberías: un recordatorio (a la hora que eligió cada barbería) y "te toca volver"');
 
 Artisan::command('evolution:check', function () {
     $url = rtrim((string) config('services.evolution.url'), '/');

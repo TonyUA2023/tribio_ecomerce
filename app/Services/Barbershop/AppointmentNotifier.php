@@ -16,13 +16,15 @@ use Illuminate\Validation\ValidationException;
  * WhatsApp notices of an appointment (F5), sent from the barbershop's own number with its
  * Meta-approved templates, through the inbox (each one is logged in the customer's chat and CRM).
  *
- * Only notices, never a conversation: confirmation, a reminder the day before, and "te toca
- * volver". Nothing is sent without the customer's consent (notify_whatsapp), and "te toca volver"
- * is a marketing template: it also needs the customer to have accepted offers (Ley 29733).
+ * Only notices, never a conversation: the confirmation (as soon as the appointment is confirmed,
+ * e.g. when its deposit is paid), ONE reminder at the time the barbershop chose in Horario → Avisos
+ * por WhatsApp (or none), and "te toca volver". Nothing is sent without the customer's consent
+ * (notify_whatsapp), and "te toca volver" is a marketing template: it also needs the customer to
+ * have accepted offers (Ley 29733).
  *
  * When the barber linked their own WhatsApp (LinkedWhatsapp, Evolution API) that channel takes
- * over the confirmation and the reminder, which then goes 30 minutes before instead of the day
- * before. "Te toca volver" never goes through it: only through Meta's API, if connected.
+ * over the confirmation and the reminder. "Te toca volver" never goes through it: only through
+ * Meta's API, if connected.
  */
 class AppointmentNotifier
 {
@@ -30,7 +32,17 @@ class AppointmentNotifier
     public const REMINDER = 'cita_recordatorio';
     public const COME_BACK = 'te_toca_volver';
 
-    /** No reminders or "te toca volver" at night (shop time). Confirmations answer a booking: any time. */
+    /** When the single reminder goes out, in minutes before the appointment (0 = no reminder). */
+    public const REMINDER_OPTIONS = [
+        0    => 'Sin recordatorio',
+        30   => '30 minutos antes',
+        60   => '1 hora antes',
+        120  => '2 horas antes',
+        180  => '3 horas antes',
+        1440 => 'El día antes (24 h antes)',
+    ];
+
+    /** No day-before reminders or "te toca volver" at night (shop time). Confirmations answer a booking: any time. */
     public const QUIET_BEFORE = 8;
     public const QUIET_AFTER = 21;
 
@@ -44,39 +56,20 @@ class AppointmentNotifier
         if ($appointment->status !== Appointment::CONFIRMED || $appointment->confirmation_sent_at) {
             return false;
         }
-        if ($appointment->store && $this->linked->activeFor($appointment->store)) {
-            // Booked for right now (walk-in): they're already at the shop.
-            return $appointment->starts_at->gt(now()->addMinutes(15))
-                && $this->sendLinked($appointment, LinkedWhatsapp::CONFIRMED, 'confirmation_sent_at');
+        // Booked for right now (walk-in): they're already at the shop. Otherwise, e.g. a deposit paid
+        // 40 minutes before, the confirmation goes out at once.
+        if ($appointment->starts_at->lte(now()->addMinutes(15))) {
+            return false;
         }
-        if ($appointment->starts_at->lte(now()->addHour())) {
+        if ($appointment->store && $this->linked->activeFor($appointment->store)) {
+            return $this->sendLinked($appointment, LinkedWhatsapp::CONFIRMED, 'confirmation_sent_at');
+        }
+        // Booked at the shop for within the hour: the customer is standing there, no template needed.
+        if ($appointment->source !== Appointment::SOURCE_WEB && $appointment->starts_at->lte(now()->addHour())) {
             return false;
         }
 
         return $this->send($appointment, self::CONFIRMED, 'confirmation_sent_at');
-    }
-
-    /**
-     * Barber's own WhatsApp: the reminder 30 minutes before. Not for appointments booked within
-     * the last hour before starting: the confirmation just told them.
-     */
-    public function sendSoonReminders(): int
-    {
-        if (!$this->linked->available()) {
-            return 0;
-        }
-        $sent = 0;
-        Appointment::with('store', 'contact')->where('status', Appointment::CONFIRMED)->where('notify_whatsapp', true)
-            ->whereNull('reminder_sent_at')->whereNotNull('contact_id')
-            ->whereBetween('starts_at', [now()->addMinutes(5), now()->addMinutes(LinkedWhatsapp::REMINDER_MINUTES + 5)])
-            ->orderBy('starts_at')->limit(200)->get()
-            ->filter(fn (Appointment $a) => $a->created_at->lte($a->starts_at->copy()->subHour())
-                && $a->store && $this->linked->activeFor($a->store))
-            ->each(function (Appointment $a) use (&$sent) {
-                $sent += (int) $this->sendLinked($a, LinkedWhatsapp::REMINDER, 'reminder_sent_at');
-            });
-
-        return $sent;
     }
 
     /** Checks every linked number, so a dropped session shows in the barber's panel. */
@@ -90,25 +83,54 @@ class AppointmentNotifier
         }
     }
 
-    /** The day before: appointments booked well ahead, still confirmed, not yet reminded. */
+    /**
+     * The one reminder of each confirmed appointment, at the time its barbershop chose (30 min, 1 h,
+     * 2 h, 3 h or the day before; none if it chose "Sin recordatorio"). From the barber's own
+     * WhatsApp when linked, otherwise with the Meta template. Runs every 5 minutes.
+     *
+     * Skipped when the customer was told shortly before the reminder time anyway (the confirmation
+     * went out, or they booked, less than 30 minutes before it): it already has the date and time.
+     */
     public function sendReminders(): int
     {
-        if (!$this->awake()) {
-            return 0;
-        }
         $sent = 0;
+        $linkedUp = $this->linked->available();
         Appointment::with('store', 'contact')->where('status', Appointment::CONFIRMED)->where('notify_whatsapp', true)
             ->whereNull('reminder_sent_at')->whereNotNull('contact_id')
-            ->whereBetween('starts_at', [now()->addHours(2), now()->addHours(24)])
-            ->orderBy('starts_at')->limit(200)->get()
-            // Booked a few hours ago: the confirmation already told them. Linked number: 30 min before instead.
-            ->filter(fn (Appointment $a) => $a->created_at->lte($a->starts_at->copy()->subHours(12))
-                && !($a->store && $this->linked->activeFor($a->store)))
-            ->each(function (Appointment $a) use (&$sent) {
-                $sent += (int) $this->send($a, self::REMINDER, 'reminder_sent_at');
+            ->whereBetween('starts_at', [now()->addMinutes(5), now()->addMinutes(max(array_keys(self::REMINDER_OPTIONS)) + 5)])
+            ->orderBy('starts_at')->limit(500)->get()
+            ->filter(fn (Appointment $a) => $this->reminderDue($a))
+            ->each(function (Appointment $a) use (&$sent, $linkedUp) {
+                $sent += (int) ($linkedUp && $this->linked->activeFor($a->store)
+                    ? $this->sendLinked($a, LinkedWhatsapp::REMINDER, 'reminder_sent_at')
+                    : $this->send($a, self::REMINDER, 'reminder_sent_at'));
             });
 
         return $sent;
+    }
+
+    /** The barbershop's choice, in minutes before (0 = no reminder). */
+    public static function reminderMinutes(?\App\Models\Store $store): int
+    {
+        $minutes = $store ? $store->bookingSetting('reminder_minutes') : 0;
+
+        return array_key_exists($minutes, self::REMINDER_OPTIONS) ? $minutes : 30;
+    }
+
+    private function reminderDue(Appointment $a): bool
+    {
+        $minutes = self::reminderMinutes($a->store);
+        if ($minutes <= 0 || !$a->store || $a->starts_at->gt(now()->addMinutes($minutes + 5))) {
+            return false;
+        }
+        // Last time they heard about it: the confirmation (with date and time), or else when they booked.
+        $told = $a->confirmation_sent_at ?? $a->created_at;
+        if ($told && $told->gt($a->starts_at->copy()->subMinutes($minutes + 30))) {
+            return false;
+        }
+
+        // A day-before reminder waits for the morning; a same-day one goes out on time.
+        return $minutes < 720 || $this->awake();
     }
 
     /**

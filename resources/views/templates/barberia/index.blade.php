@@ -124,6 +124,7 @@
         'phone'            => $authUser->phone,
         'terms_accepted'   => $authUser->hasAcceptedTerms(),
         'profile_complete' => $authUser->hasCompleteProfile(),
+        'whatsapp'         => $authUser->whatsapp_opt_in_at !== null,
     ] : null;
     $googleReady = filled(config('services.google.client_id'));
     // The owner (or their team) looking at a page still in example mode gets told why, and what to do.
@@ -1088,6 +1089,10 @@
                         <span>Reservando como <b x-text="customer?.name"></b> · <span x-text="prettyPhone(customer?.phone)"></span></span>
                         <button type="button" @click="logout()">¿No eres tú?</button>
                     </div>
+                    {{-- Quien no aceptó avisos al crear su Tribio Pass puede aceptarlos aquí (sin marcar por defecto). --}}
+                    <label class="check" x-show="!customer?.whatsapp"><input type="checkbox" x-model="acceptWa">
+                        <span>Avísame por WhatsApp: la confirmación de mi cita y un recordatorio. Puedo darme de baja cuando quiera en mi Tribio Pass.</span>
+                    </label>
                 </div>
             </div>
 
@@ -1095,19 +1100,21 @@
             <div x-show="step === 4" x-cloak>
                 <div class="done" x-show="phase() !== 'pay' && phase() !== 'expired'">
                     <span class="done-ico"><svg><use href="#i-check"/></svg></span>
-                    <p x-show="phase() === 'confirmed'">Te esperamos. Te avisaremos por WhatsApp antes de tu cita.</p>
-                    <p x-show="phase() === 'reported'">Recibimos tu aviso de pago. La barbería lo revisará y te confirmará la cita.</p>
+                    <p x-show="phase() === 'confirmed'" x-text="booked?.whatsapp ? 'Te esperamos. Te llegará la confirmación por WhatsApp y un recordatorio antes de tu cita.' : 'Te esperamos. Guarda la fecha y la hora de tu cita.'"></p>
+                    <p x-show="phase() === 'reported'" x-text="'Recibimos tu aviso de pago y tu turno queda apartado. La barbería lo revisará' + (booked?.whatsapp ? ' y te llegará la confirmación por WhatsApp.' : ' y confirmará tu cita.')"></p>
                     <p x-show="phase() === 'cancelled'">Esta reserva ya no está activa.</p>
                 </div>
-                <p class="note-warn" x-show="phase() === 'expired'">Se acabó el tiempo para pagar el anticipo y el turno se liberó. Vuelve a elegir tu horario.</p>
+                <p class="note-warn" x-show="phase() === 'expired'">Se acabó el tiempo para apartar el turno.
+                    <span x-show="payment.manual.length">¿Ya hiciste el Yape o Plin? Escribe el número de operación: si el horario sigue libre, lo guardamos para ti.</span>
+                    <span x-show="!payment.manual.length">Vuelve a elegir tu horario.</span></p>
                 <p class="note-warn" x-show="payState === 'verificando' && phase() === 'pay'">Estamos esperando la confirmación de Mercado Pago. Esto puede tardar unos segundos…</p>
                 <p class="note-warn" x-show="payState === 'rechazado' && phase() === 'pay'">El pago no se completó. Puedes intentarlo de nuevo o elegir otro medio.</p>
 
                 {{-- Anticipo: Mercado Pago (tarjeta, Yape dentro de MP) o Yape/Plin/transferencia que revisa la barbería --}}
-                <div x-show="phase() === 'pay'">
-                    <p class="pay-timer"><svg width="16" height="16"><use href="#i-clock"/></svg> Tu turno está apartado por <b x-text="holdLeft"></b></p>
+                <div x-show="phase() === 'pay' || (phase() === 'expired' && payment.manual.length)">
+                    <p class="pay-timer" x-show="phase() === 'pay'"><svg width="16" height="16"><use href="#i-clock"/></svg> Tu turno está apartado por <b x-text="holdLeft"></b></p>
                     <div class="pay">
-                        <template x-if="payment.mercadopago">
+                        <template x-if="payment.mercadopago && phase() === 'pay'">
                             <div class="pay-opt" :class="payWith === 'mp' && 'on'">
                                 <button type="button" @click="payWith = 'mp'"><span class="rad"></span><span>Pagar en línea<small>Tarjeta o Yape · con Mercado Pago</small></span></button>
                             </div>
@@ -1160,7 +1167,7 @@
             <button class="btn btn-blue" x-show="step === 4 && phase() === 'pay' && payWith === 'mp'" :disabled="saving" :class="saving && 'is-off'" @click="payOnline()">
                 <span x-text="saving ? 'Abriendo Mercado Pago…' : 'Pagar S/ ' + booked?.deposit"></span>
             </button>
-            <button class="btn btn-blue" x-show="step === 4 && phase() === 'pay' && payWith && payWith !== 'mp'" :disabled="saving || operation.length < 4" :class="(saving || operation.length < 4) && 'is-off'" @click="reportPaid()">
+            <button class="btn btn-blue" x-show="step === 4 && (phase() === 'pay' || phase() === 'expired') && payWith && payWith !== 'mp'" :disabled="saving || operation.length < 4" :class="(saving || operation.length < 4) && 'is-off'" @click="reportPaid()">
                 <span x-text="saving ? 'Enviando…' : 'Ya pagué'"></span>
             </button>
             <button class="btn btn-blue" x-show="step === 4 && phase() === 'expired'" @click="book(sel || booked?.service_id)">Elegir otro horario</button>
@@ -1435,7 +1442,7 @@
                     const res = await fetch(urls.store, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() },
-                        body: JSON.stringify({ servicio: s.id, fecha: this.date, hora: this.time, barbero: this.barber, promo: this.usePromo && s.id === promo.service ? promo.id : null }),
+                        body: JSON.stringify({ servicio: s.id, fecha: this.date, hora: this.time, barbero: this.barber, promo: this.usePromo && s.id === promo.service ? promo.id : null, whatsapp: this.acceptWa && !this.customer?.whatsapp ? 1 : 0 }),
                     });
                     const data = await res.json().catch(() => ({}));
                     if (res.status === 401) { this.customer = null; return; }
@@ -1445,6 +1452,7 @@
                         if (data.code === 'slot') { this.time = null; this.step = 2; await this.loadDays(true); }
                         return;
                     }
+                    if (this.acceptWa) this.customer = { ...this.customer, whatsapp: true };
                     this.showBooked(data);
                 } catch (e) {
                     this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.';
@@ -1455,6 +1463,7 @@
                 const b = this.booked;
                 if (!b) return null;
                 if (b.status === 'confirmed' || b.status === 'in_service' || b.status === 'completed') return 'confirmed';
+                if (b.late_report) return 'expired';
                 if (b.status !== 'pending_payment') return 'cancelled';
                 if (b.deposit_reported) return 'reported';
                 if (b.hold_expires_at && new Date(b.hold_expires_at).getTime() <= this.now) return 'expired';
@@ -1463,10 +1472,14 @@
             showBooked(data) {
                 this.booked = data.appointment; this.payment = data.payment || this.payment;
                 this.payWith = this.payment.mercadopago ? 'mp' : (this.payment.manual[0]?.method || null);
+                // This slot is no longer free: the next look at the times must come from the server, not the minute-long cache.
+                this.daysOf = null;
                 this.operation = ''; this.error = ''; this.step = 4; this.open = true; this.clock();
             },
             clock() {
                 this.now = Date.now();
+                // Out of time, Mercado Pago is no longer offered: a Yape/Plin already sent can still be reported.
+                if (this.payWith === 'mp' && this.phase() === 'expired') this.payWith = this.payment.manual[0]?.method || null;
                 const end = this.booked?.hold_expires_at && new Date(this.booked.hold_expires_at).getTime();
                 if (!end) { this.holdLeft = ''; return; }
                 const s = Math.max(0, Math.round((end - this.now) / 1000));

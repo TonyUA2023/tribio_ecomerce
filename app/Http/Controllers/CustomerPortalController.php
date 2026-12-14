@@ -121,6 +121,7 @@ class CustomerPortalController extends Controller
                 'phone'            => $user->phone,
                 'terms_accepted'   => $user->hasAcceptedTerms(),
                 'profile_complete' => $user->hasCompleteProfile(),
+                'whatsapp'         => $user->whatsapp_opt_in_at !== null,
             ],
         ]);
     }

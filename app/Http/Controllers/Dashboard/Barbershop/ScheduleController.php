@@ -60,9 +60,12 @@ class ScheduleController extends Controller
         $linked = app(\App\Services\Barbershop\LinkedWhatsapp::class);
         $link = $linked->linkFor($store);
         $viaLink = (bool) $link?->isOpen();
+        $reminder = \App\Services\Barbershop\AppointmentNotifier::reminderMinutes($store);
         $when = [
             \App\Services\Barbershop\AppointmentNotifier::CONFIRMED => 'Apenas la cita queda confirmada.',
-            \App\Services\Barbershop\AppointmentNotifier::REMINDER  => $viaLink ? '30 minutos antes de la cita.' : 'El día antes (si reservó con más de 12 h).',
+            \App\Services\Barbershop\AppointmentNotifier::REMINDER  => $reminder > 0
+                ? 'Uno solo: ' . mb_strtolower(\App\Services\Barbershop\AppointmentNotifier::REMINDER_OPTIONS[$reminder]) . ' de la cita.'
+                : 'Apagado: no se envía recordatorio.',
             \App\Services\Barbershop\AppointmentNotifier::COME_BACK => 'Cuando pasan los días de "volver en" del servicio, si no reservó de nuevo. Solo a quien aceptó promociones.',
         ];
         $byLink = [\App\Services\Barbershop\AppointmentNotifier::CONFIRMED, \App\Services\Barbershop\AppointmentNotifier::REMINDER];
@@ -73,8 +76,11 @@ class ScheduleController extends Controller
             'items' => collect($when)->map(fn ($text, $key) => [
                 'name'   => \App\Services\Crm\MessageTemplates::BARBERSHOP[$key]['name'],
                 'when'   => $text,
-                'status' => $viaLink && in_array($key, $byLink, true) ? 'LINKED' : ($templates[$key]->status ?? null),
+                'status' => $key === \App\Services\Barbershop\AppointmentNotifier::REMINDER && $reminder === 0 ? 'OFF'
+                    : ($viaLink && in_array($key, $byLink, true) ? 'LINKED' : ($templates[$key]->status ?? null)),
             ])->all(),
+            'reminder' => $reminder,
+            'reminder_options' => \App\Services\Barbershop\AppointmentNotifier::REMINDER_OPTIONS,
             'linked' => [
                 'available' => $linked->available(),
                 'owner'     => app(\App\Services\Team\TeamAccess::class)->roleIn(Auth::user(), $store) === 'owner',
@@ -217,6 +223,22 @@ class ScheduleController extends Controller
         $store->update(['booking_settings' => array_map('intval', $data) + (array) ($store->booking_settings ?? [])]);
 
         return back()->with('success', 'Reglas de reserva guardadas.');
+    }
+
+    /** When the one WhatsApp reminder goes out (or none): Horario → Avisos por WhatsApp. */
+    public function updateReminder(Request $request)
+    {
+        $store = $this->store();
+        $data = $request->validate([
+            'reminder_minutes' => ['required', 'integer', \Illuminate\Validation\Rule::in(array_keys(\App\Services\Barbershop\AppointmentNotifier::REMINDER_OPTIONS))],
+        ], [], ['reminder_minutes' => 'recordatorio']);
+
+        $minutes = (int) $data['reminder_minutes'];
+        $store->update(['booking_settings' => ['reminder_minutes' => $minutes] + (array) ($store->booking_settings ?? [])]);
+
+        return back()->with('success', $minutes > 0
+            ? 'Listo: tus clientes recibirán un solo recordatorio, ' . mb_strtolower(\App\Services\Barbershop\AppointmentNotifier::REMINDER_OPTIONS[$minutes]) . ' de su cita.'
+            : 'Listo: ya no se enviarán recordatorios. La confirmación de la cita sigue llegando.');
     }
 
     /** Appointments already taking up the time a new "closed" block covers (next 90 days for weekly ones). */

@@ -444,6 +444,8 @@
                 <div class="flex flex-wrap gap-1.5">
                     <template x-for="s in slots" :key="s"><button type="button" class="badge" :class="time === s ? 'badge-blue' : ''" @click="time = s" x-text="s"></button></template>
                 </div>
+                {{-- A time typed by hand that is not free: say so before saving (the server refuses it without "Sobreturno"). --}}
+                <p class="text-amber-300 text-xs mt-2" x-show="takenTime()" x-cloak>Esa hora ya está ocupada<span x-show="barber"> para ese barbero</span>. Elige una de las horas libres o marca «Sobreturno».</p>
             </div>
 
             <div class="grid grid-cols-2 gap-2">
@@ -499,6 +501,7 @@
                 if (this.open) this.loadSlots();
             },
             openForm() { this.walkInMode = false; this.open = true; this.loadSlots(); },
+            takenTime() { return !this.walkInMode && !this.loading && !this.overbook && !!this.time && !this.slots.includes(this.time); },
             walkIn() {
                 const now = new Date(new Date().toLocaleString('en-US', { timeZone: @json($tz) }));
                 this.date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

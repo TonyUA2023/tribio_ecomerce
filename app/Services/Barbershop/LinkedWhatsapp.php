@@ -19,8 +19,8 @@ use Illuminate\Support\Str;
 /**
  * Appointment notices from the barber's own WhatsApp (linked as a device with Evolution API).
  *
- * Only two notices, to customers who accepted them: the confirmation and a reminder 30 minutes
- * before. Never promotions. Each message is worded a little differently, shows "escribiendo…"
+ * Only two notices, to customers who accepted them: the confirmation and one reminder (at the
+ * time the barbershop chose). Never promotions. Each message is worded a little differently, shows "escribiendo…"
  * first, goes out after a short random pause and there is an hourly cap per barbershop: they look
  * and pace like the barber writing. Tribio only sends: it never reads or stores the barber's chats.
  */
@@ -29,9 +29,6 @@ class LinkedWhatsapp
     public const CONFIRMED = 'confirmed';
     public const REMINDER = 'reminder';
 
-    /** The reminder goes out this many minutes before the appointment (cron every 5 min: 30–35). */
-    public const REMINDER_MINUTES = 30;
-
     private const TEXTS = [
         self::CONFIRMED => [
             'Hola {nombre} 👋 Tu cita en {tienda} quedó confirmada: {servicio}, el {fecha} a las {hora}. Si no puedes venir, avísame por aquí y libero tu turno.',
@@ -39,9 +36,9 @@ class LinkedWhatsapp
             '{nombre}, tu reserva en {tienda} está confirmada ✅ {servicio} · {fecha}, {hora}. Si se te complica, respóndeme este mensaje.',
         ],
         self::REMINDER => [
-            'Hola {nombre}, te recuerdo tu cita de hoy en {tienda} a las {hora} ({servicio}). ¡Nos vemos en un rato! 💈',
-            '{nombre}, en unos 30 minutos es tu cita en {tienda} ({hora}). Te esperamos 👊',
-            '¡Hola {nombre}! Tu turno en {tienda} es hoy a las {hora}. Si vas a llegar tarde, avísame por aquí.',
+            'Hola {nombre}, te recuerdo tu cita en {tienda}: {cuando} ({servicio}). ¡Te esperamos! 💈',
+            '{nombre}, no olvides tu cita en {tienda}, {cuando}. Te esperamos 👊',
+            '¡Hola {nombre}! Tu turno en {tienda} es {cuando}. Si vas a llegar tarde o no puedes venir, avísame por aquí.',
         ],
     ];
 
@@ -53,13 +50,13 @@ class LinkedWhatsapp
             '{nombre}, tu reserva con la promo «{promo}» en {tienda} está confirmada ✅ {servicio} a {precio} · {fecha}, {hora}. Si se te complica, respóndeme este mensaje.',
         ],
         self::REMINDER => [
-            'Hola {nombre}, te recuerdo tu cita de hoy en {tienda} a las {hora}, con tu promo «{promo}» ({servicio} a {precio}). ¡Nos vemos en un rato! 💈',
-            '{nombre}, en unos 30 minutos es tu cita en {tienda} ({hora}). Tu promo «{promo}» ya está separada: {precio} 👊',
-            '¡Hola {nombre}! Tu turno en {tienda} es hoy a las {hora}, con la promo «{promo}» a {precio}. Si vas a llegar tarde, avísame por aquí.',
+            'Hola {nombre}, te recuerdo tu cita en {tienda}: {cuando}, con tu promo «{promo}» ({servicio} a {precio}). ¡Te esperamos! 💈',
+            '{nombre}, no olvides tu cita en {tienda}, {cuando}. Tu promo «{promo}» ya está separada: {precio} 👊',
+            '¡Hola {nombre}! Tu turno en {tienda} es {cuando}, con la promo «{promo}» a {precio}. Si vas a llegar tarde o no puedes venir, avísame por aquí.',
         ],
     ];
 
-    private const LABELS = [self::CONFIRMED => 'confirmación de la cita', self::REMINDER => 'recordatorio 30 min antes'];
+    private const LABELS = [self::CONFIRMED => 'confirmación de la cita', self::REMINDER => 'recordatorio de la cita'];
 
     /** @var array<int, ?BarberWhatsappLink> */
     private array $active = [];
@@ -215,6 +212,15 @@ class LinkedWhatsapp
     {
         $values = $this->templates->values($appointment->contact, appointment: $appointment);
         $values['nombre'] = $values['nombre'] ?: 'hola';
+        // "hoy a las 4:00 p. m.", "mañana a las 10:00 a. m." or "el lunes 15/12 a las …": right whatever the reminder time.
+        $start = $appointment->starts_at->copy()->setTimezone(Availability::tz());
+        $today = Availability::now()->startOfDay();
+        $hour = $values['hora'] ?? $start->format('g:i a');
+        $values['cuando'] = match (true) {
+            $start->isSameDay($today) => "hoy a las {$hour}",
+            $start->isSameDay($today->addDay()) => "mañana a las {$hour}",
+            default => 'el ' . ($values['fecha'] ?? $start->format('d/m')) . " a las {$hour}",
+        };
         // A shop with a team says who cuts: "Corte clásico con Luis".
         if ($appointment->barber_id && ($barber = $appointment->barber?->name)) {
             $values['servicio'] = trim(($values['servicio'] ?? $appointment->service_name) . ' con ' . $barber);

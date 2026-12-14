@@ -200,4 +200,85 @@ class BarbershopDepositTest extends TestCase
         $this->assertSame(Appointment::PENDING_PAYMENT, $kept->fresh()->status);
         $this->actingAs($this->customer)->postJson("{$this->base()}/{$appointment->id}/pagar")->assertStatus(422);
     }
+
+    public function test_a_booked_slot_is_not_offered_again_while_held_reported_or_confirmed(): void
+    {
+        $other = User::factory()->create(['role' => User::ROLE_CLIENTE, 'name' => 'Ana Flores', 'phone' => '+51987000222']);
+        $other->forceFill(['terms_accepted_at' => now()])->save();
+        $times = fn () => collect($this->actingAs($other)->getJson("{$this->base()}/dias?servicio={$this->cut->id}")->json('days'))->firstWhere('date', '2026-12-15')['times'];
+        $this->assertContains('16:00', $times());
+
+        $appointment = $this->book();                              // apartado mientras paga
+        $this->assertNotContains('16:00', $times());
+        $this->actingAs($other)->postJson("{$this->base()}", ['servicio' => $this->cut->id, 'fecha' => '2026-12-15', 'hora' => '16:00'])
+            ->assertStatus(422)->assertJsonPath('code', 'slot');
+
+        app(\App\Services\Barbershop\DepositPayments::class)->reportManual($appointment, 'manual_yape', '00123456');
+        $this->travel(3)->hours();                                 // el barbero tarda en revisar el Yape
+        $this->artisan('barbershop:release-holds');
+        $this->assertNotContains('16:00', $times());
+
+        app(\App\Services\Barbershop\DepositPayments::class)->markPaid($appointment, 'manual_yape');
+        $this->assertNotContains('16:00', $times());
+        $this->assertContains('16:30', $times());
+    }
+
+    public function test_a_yape_reported_after_the_hold_ran_out_keeps_the_slot_if_it_is_still_free(): void
+    {
+        $appointment = $this->book();
+        $this->travel(20)->minutes();
+        $this->artisan('barbershop:release-holds');
+        $this->assertSame(Appointment::CANCELLED, $appointment->fresh()->status);
+
+        $this->actingAs($this->customer)->getJson("{$this->base()}/{$appointment->id}")
+            ->assertJsonPath('appointment.late_report', true);
+        $this->actingAs($this->customer)->postJson("{$this->base()}/{$appointment->id}/pago-manual", ['metodo' => 'manual_yape', 'operacion' => '00123456'])
+            ->assertOk()->assertJsonPath('appointment.status', Appointment::PENDING_PAYMENT)
+            ->assertJsonPath('appointment.deposit_reported', true)->assertJsonPath('appointment.late_report', false);
+
+        $fresh = $appointment->fresh();
+        $this->assertNull($fresh->cancel_reason);
+        $this->assertTrue($fresh->depositReported());
+        app(\App\Services\Barbershop\DepositPayments::class)->markPaid($fresh, 'manual_yape');
+        $this->assertSame(Appointment::CONFIRMED, $appointment->fresh()->status);
+    }
+
+    public function test_a_late_yape_for_a_slot_someone_else_took_is_noted_for_the_barber(): void
+    {
+        $appointment = $this->book();
+        $this->travel(20)->minutes();
+        $this->artisan('barbershop:release-holds');
+        $other = User::factory()->create(['role' => User::ROLE_CLIENTE, 'name' => 'Ana Flores', 'phone' => '+51987000222']);
+        $other->forceFill(['terms_accepted_at' => now()])->save();
+        app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-15', '16:00', $other);
+
+        $this->actingAs($this->customer)->postJson("{$this->base()}/{$appointment->id}/pago-manual", ['metodo' => 'manual_yape', 'operacion' => '00123456'])
+            ->assertStatus(422)->assertJsonFragment(['message' => 'Recibimos tu número de operación, pero ese horario ya lo tomó otra persona. La barbería ya lo tiene anotado y te escribirá para reprogramar tu cita o devolverte el anticipo.']);
+        $fresh = $appointment->fresh();
+        $this->assertSame(Appointment::CANCELLED, $fresh->status);
+        $this->assertSame('00123456', $fresh->deposit_reference);
+        $this->assertStringContainsString('devuélvele el anticipo o reprograma la cita', $fresh->notes);
+
+        // A booking the barber cancelled can never be revived this way.
+        $cancelled = $this->book('17:00');
+        $cancelled->update(['status' => Appointment::CANCELLED, 'cancel_reason' => 'Lo canceló el cliente.']);
+        $this->actingAs($this->customer)->postJson("{$this->base()}/{$cancelled->id}/pago-manual", ['metodo' => 'manual_yape', 'operacion' => '00999888'])
+            ->assertStatus(422);
+        $this->assertSame(Appointment::CANCELLED, $cancelled->fresh()->status);
+    }
+
+    public function test_a_returning_customer_can_accept_whatsapp_notices_when_booking(): void
+    {
+        $this->assertNull($this->customer->whatsapp_opt_in_at);
+        $this->actingAs($this->customer)->get(route('store.show', $this->store->slug))->assertOk()
+            ->assertSee('Avísame por WhatsApp: la confirmación de mi cita y un recordatorio.');
+
+        $this->actingAs($this->customer)->postJson("{$this->base()}", ['servicio' => $this->cut->id, 'fecha' => '2026-12-15', 'hora' => '16:00'])
+            ->assertCreated()->assertJsonPath('appointment.whatsapp', false);
+        $this->assertNull($this->customer->fresh()->whatsapp_opt_in_at, 'Sin marcar la casilla no se acepta nada.');
+
+        $this->actingAs($this->customer)->postJson("{$this->base()}", ['servicio' => $this->cut->id, 'fecha' => '2026-12-15', 'hora' => '17:00', 'whatsapp' => 1])
+            ->assertCreated()->assertJsonPath('appointment.whatsapp', true);
+        $this->assertNotNull($this->customer->fresh()->whatsapp_opt_in_at);
+    }
 }
