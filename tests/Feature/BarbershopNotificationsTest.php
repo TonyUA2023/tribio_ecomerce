@@ -160,6 +160,7 @@ class BarbershopNotificationsTest extends TestCase
 
     public function test_the_day_before_the_customer_gets_one_reminder(): void
     {
+        $this->store->update(['booking_settings' => ['reminder_minutes' => 1440]]);
         $user = $this->customer();
         app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-16', '16:00', $user);
 
@@ -175,6 +176,64 @@ class BarbershopNotificationsTest extends TestCase
         $this->artisan('barbershop:notify');
         $reminder = $this->sent('cita_recordatorio')->sole();
         $this->assertStringContainsString('el miércoles 16 de diciembre a las 4:00 pm', $reminder->body);
+    }
+
+    public function test_by_default_one_reminder_goes_30_minutes_before(): void
+    {
+        $user = $this->customer();
+        app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-15', '16:00', $user);
+
+        $this->travelTo(CarbonImmutable::create(2026, 12, 15, 15, 0, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->assertSame(0, $this->sent('cita_recordatorio')->count(), 'Todavía falta una hora.');
+
+        $this->travelTo(CarbonImmutable::create(2026, 12, 15, 15, 30, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->travelTo(CarbonImmutable::create(2026, 12, 15, 15, 35, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->assertStringContainsString('4:00 pm', $this->sent('cita_recordatorio')->sole()->body);
+    }
+
+    public function test_the_owner_chooses_when_the_single_reminder_goes_or_turns_it_off(): void
+    {
+        $this->actingAs($this->owner)->get(route('dashboard.barberia.horario.edit'))->assertOk()
+            ->assertSee('Recordatorio por WhatsApp')->assertSee('2 horas antes')->assertSee('Uno solo: 30 minutos antes de la cita.');
+        $this->actingAs($this->owner)->put(route('dashboard.barberia.horario.reminder'), ['reminder_minutes' => 45])->assertSessionHasErrors('reminder_minutes');
+
+        $this->actingAs($this->owner)->put(route('dashboard.barberia.horario.reminder'), ['reminder_minutes' => 120])->assertSessionHas('success');
+        $this->assertSame(120, $this->store->fresh()->bookingSetting('reminder_minutes'));
+        $user = $this->customer();
+        app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-15', '16:00', $user);
+        $this->travelTo(CarbonImmutable::create(2026, 12, 15, 13, 50, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->assertSame(0, $this->sent('cita_recordatorio')->count());
+        $this->travelTo(CarbonImmutable::create(2026, 12, 15, 14, 0, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->travelTo(CarbonImmutable::create(2026, 12, 15, 15, 30, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->assertSame(1, $this->sent('cita_recordatorio')->count(), 'Uno solo, aunque el cron siga corriendo.');
+
+        $this->actingAs($this->owner)->put(route('dashboard.barberia.horario.reminder'), ['reminder_minutes' => 0])->assertSessionHas('success');
+        app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-16', '16:00', $user);
+        $this->travelTo(CarbonImmutable::create(2026, 12, 16, 15, 35, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->assertSame(1, $this->sent('cita_recordatorio')->count(), 'Sin recordatorio: no sale ninguno más.');
+        $this->assertSame(2, $this->sent('cita_confirmada')->count(), 'La confirmación sale siempre.');
+    }
+
+    public function test_a_deposit_confirmed_shortly_before_the_reminder_is_not_repeated(): void
+    {
+        $this->store->forceFill(['manual_payments' => ['yape' => ['enabled' => true, 'phone' => '987111222']]])->save();
+        $appointment = app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-15', '16:00', $this->customer());
+        app(\App\Services\Barbershop\DepositPayments::class)->reportManual($appointment, 'manual_yape', '00123456');
+
+        $this->travelTo(CarbonImmutable::create(2026, 12, 15, 15, 20, 0, 'America/Lima'));
+        app(\App\Services\Barbershop\DepositPayments::class)->markPaid($appointment, 'manual_yape');
+        $this->assertSame(1, $this->sent('cita_confirmada')->count(), 'Al confirmar el Yape le llega la confirmación.');
+
+        $this->travelTo(CarbonImmutable::create(2026, 12, 15, 15, 32, 0, 'America/Lima'));
+        $this->artisan('barbershop:notify');
+        $this->assertSame(0, $this->sent('cita_recordatorio')->count(), 'Acaba de recibir la confirmación: no se le repite.');
     }
 
     public function test_no_reminder_for_a_cancelled_or_last_minute_booking(): void

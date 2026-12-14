@@ -58,6 +58,7 @@ class BarberBookingController extends Controller
             'fecha' => 'required|date_format:Y-m-d',
             'hora'  => ['required', 'regex:/^\d{2}:\d{2}$/'],
             'promo' => 'nullable|integer',
+            'whatsapp' => 'nullable|boolean',
         ]);
 
         $user = $request->user();
@@ -66,6 +67,12 @@ class BarberBookingController extends Controller
         }
         if (!$user->hasCompleteProfile()) {
             return response()->json(['message' => 'Completa tu Tribio Pass (celular y términos) para reservar.', 'code' => 'profile'], 409);
+        }
+        // A returning customer who never accepted WhatsApp notices can say yes here, ticking it themselves
+        // (never pre-ticked): the confirmation and one reminder of their appointments. They can withdraw it
+        // from their Tribio Pass whenever they want.
+        if ($request->boolean('whatsapp') && \App\Models\User::consentReady() && !$user->whatsapp_opt_in_at) {
+            $user->forceFill(['whatsapp_opt_in_at' => now()])->save();
         }
 
         try {
@@ -206,6 +213,10 @@ class BarberBookingController extends Controller
             'deposit_paid'    => $a->deposit_paid_at !== null,
             'deposit_reported'=> $a->depositReported(),
             'hold_expires_at' => $a->awaitingDeposit() && !$a->depositReported() ? $a->hold_expires_at?->toIso8601String() : null,
+            // The hold ran out but a Yape/Plin already sent can still be reported (kept if the slot is free).
+            'late_report'     => $this->deposits->lateReportable($a),
+            // Whether the WhatsApp confirmation and reminder will reach them.
+            'whatsapp'        => (bool) $a->notify_whatsapp,
         ];
     }
 

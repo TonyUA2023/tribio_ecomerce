@@ -23,6 +23,9 @@ class DepositPayments
     /** Minutes the slot stays held once the customer is sent to Mercado Pago. */
     private const CHECKOUT_MINUTES = 30;
 
+    /** Why releaseExpired() cancelled a booking: only those can be revived by a late Yape/Plin report. */
+    public const RELEASED_REASON = 'El anticipo no se pagó a tiempo.';
+
     public function __construct(
         private Availability $availability,
         private ManualPayments $manual,
@@ -218,29 +221,79 @@ class DepositPayments
     /**
      * The customer says they paid by Yape/Plin/transfer. The slot stays held until the barber checks
      * the payment (or rejects it); the operation number helps find it in their app.
+     *
+     * Paying by Yape means leaving the page for the bank's app, which can take longer than the hold.
+     * A report that comes after the hold ran out is still taken while the slot is free (it is held
+     * again for the barber to check). If someone else took it meanwhile, the operation number is
+     * kept on the booking for the barber to refund or reschedule, and the customer is told so.
      */
     public function reportManual(Appointment $appointment, string $method, string $reference): Appointment
     {
         $store = $appointment->store;
-        if (!$appointment->awaitingDeposit()) {
+        if (!$appointment->awaitingDeposit() && !$this->lateReportable($appointment)) {
             throw new BookingException('Esta cita no tiene un anticipo pendiente.');
-        }
-        if ($appointment->hold_expires_at && $appointment->hold_expires_at->isPast()) {
-            throw new BookingException('El tiempo para pagar el anticipo terminó. Vuelve a elegir tu horario.');
         }
         $label = collect($this->manualMethods($store))->firstWhere('method', $method)['label'] ?? null;
         if (!$label) {
             throw new BookingException('Ese medio de pago no está disponible.');
         }
-
-        $appointment->update([
+        $reference = Str::limit(trim($reference), 80, '');
+        $reported = [
             'deposit_method'      => $method,
-            'deposit_reference'   => Str::limit(trim($reference), 80, ''),
+            'deposit_reference'   => $reference,
             'deposit_reported_at' => now(),
             'hold_expires_at'     => $appointment->ends_at,
-        ]);
+        ];
+
+        $held = DB::transaction(function () use ($appointment, $reported, $label, $reference) {
+            $store = Store::whereKey($appointment->store_id)->lockForUpdate()->firstOrFail();
+            $locked = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+            if ($locked->awaitingDeposit() && (!$locked->hold_expires_at || $locked->hold_expires_at->isFuture())) {
+                $locked->update($reported);
+
+                return true;
+            }
+            if (!$this->lateReportable($locked)) {
+                throw new BookingException('Esta cita no tiene un anticipo pendiente.');
+            }
+            $free = $this->availability->hasRoom($store, CarbonImmutable::instance($locked->starts_at), (int) $locked->duration_minutes, $locked->id, $locked->barber_id);
+            if ($free) {
+                $locked->update($reported + ['status' => Appointment::PENDING_PAYMENT, 'cancelled_at' => null, 'cancel_reason' => null]);
+
+                return true;
+            }
+            // Taken meanwhile: the money must not get lost. The barber sees it on the booking.
+            $locked->update([
+                'status'            => Appointment::CANCELLED,
+                'deposit_method'    => $reported['deposit_method'],
+                'deposit_reference' => $reference,
+                'notes'             => trim(($locked->notes ? $locked->notes . "\n" : '') . "El cliente avisó un pago por {$label} (operación {$reference}) después de que se liberó el turno, y el horario ya estaba tomado: devuélvele el anticipo o reprograma la cita."),
+            ]);
+
+            return false;
+        });
+
+        if (!$held) {
+            throw new BookingException('Recibimos tu número de operación, pero ese horario ya lo tomó otra persona. La barbería ya lo tiene anotado y te escribirá para reprogramar tu cita o devolverte el anticipo.');
+        }
 
         return $appointment->fresh();
+    }
+
+    /**
+     * Its hold ran out (or was released) before the deposit was reported, the appointment has not
+     * started and it was not cancelled for any other reason: a Yape/Plin report can still save it.
+     */
+    public function lateReportable(Appointment $appointment): bool
+    {
+        if ($appointment->deposit_paid_at || !$appointment->starts_at?->isFuture() || (float) $appointment->deposit_amount <= 0) {
+            return false;
+        }
+        if ($appointment->status === Appointment::PENDING_PAYMENT) {
+            return !$appointment->deposit_reported_at && $appointment->hold_expires_at?->isPast();
+        }
+
+        return $appointment->status === Appointment::CANCELLED && $appointment->cancel_reason === self::RELEASED_REASON;
     }
 
     /** The barber did not find the reported payment: the slot is released. */
@@ -262,7 +315,7 @@ class DepositPayments
             ->where('hold_expires_at', '<=', now())
             ->update([
                 'status' => Appointment::CANCELLED, 'cancelled_at' => now(),
-                'cancel_reason' => 'El anticipo no se pagó a tiempo.', 'updated_at' => now(),
+                'cancel_reason' => self::RELEASED_REASON, 'updated_at' => now(),
             ]);
     }
 }

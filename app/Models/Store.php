@@ -478,6 +478,7 @@ class Store extends Model
         'min_notice_minutes' => 60,  // anticipación mínima para reservar en línea
         'max_days_ahead'     => 30,  // hasta cuántos días adelante se puede reservar
         'hold_minutes'       => 15,  // cuánto se aparta el turno mientras se paga el anticipo
+        'reminder_minutes'   => 30,  // un solo recordatorio por WhatsApp, tantos minutos antes (0 = sin recordatorio)
     ];
 
     public function isBarbershop(): bool

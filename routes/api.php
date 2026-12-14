@@ -182,6 +182,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/horario', [$read, 'schedule']);
             Route::put('/horario', [$schedule, 'updateHours']);
             Route::put('/horario/reglas', [$schedule, 'updateSettings']);
+            Route::put('/horario/recordatorio', [$schedule, 'updateReminder']);
             Route::post('/horario/bloqueos', [$schedule, 'storeBlock']);
             Route::delete('/horario/bloqueos/{block}', [$schedule, 'destroyBlock'])->whereNumber('block');
 
