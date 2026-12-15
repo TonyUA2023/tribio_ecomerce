@@ -369,6 +369,6 @@ class BarbershopLoyaltyPromoTest extends TestCase
         $shop->barberServices()->create(['name' => 'Fade', 'duration_minutes' => 30, 'price' => 25]);
 
         $this->get(route('store.show', 'los-pibes'))->assertOk()
-            ->assertSee('LOS PIBES')->assertSee('Fade')->assertDontSee('Majestic')->assertSee('x-data="barberPage()"', false);
+            ->assertSee('data-theme="noir"', false)->assertSee('Los Pibes')->assertSee('Fade')->assertDontSee('Majestic')->assertSee('x-data="barberPage()"', false);
     }
 }
