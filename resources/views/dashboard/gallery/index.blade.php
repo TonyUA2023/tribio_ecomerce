@@ -54,6 +54,16 @@
                 <label class="input-label" for="reel-title">Título (opcional)</label>
                 <input id="reel-title" type="text" maxlength="80" class="input-field" placeholder="Degradado con diseño" data-reel-title>
             </div>
+            @if($feed && $services->isNotEmpty())
+            <div data-reel-show="editor">
+                <label class="input-label" for="reel-service">¿Qué servicio muestra? (opcional)</label>
+                <select id="reel-service" class="input-field" data-reel-service>
+                    <option value="">Ninguno</option>
+                    @foreach($services as $svc)<option value="{{ $svc->id }}">{{ $svc->name }}{{ $svc->is_active ? '' : ' (oculto)' }}</option>@endforeach
+                </select>
+                <p class="text-white/50 text-xs mt-1">En tu página aparece el botón «Reservar este corte».</p>
+            </div>
+            @endif
 
             <div class="reel-up-progress" data-reel-show="working" role="status" aria-live="polite" hidden>
                 <div class="reel-up-bar"><i data-reel-bar></i></div>
@@ -77,6 +87,7 @@
 @if($reels->isNotEmpty())
 <div class="reel-grid mb-6">
     @foreach($reels as $item)
+    <div>
     <div class="reel-card group">
         @if($item->poster_url)
             <img src="{{ $item->poster_url }}" alt="" loading="lazy">
@@ -85,12 +96,15 @@
         @endif
         <span class="reel-card-top">▶ {{ $item->durationLabel() ?? 'Reel' }}@if($item->size_kb) · {{ $item->size_kb >= 1024 ? round($item->size_kb / 1024, 1) . ' MB' : $item->size_kb . ' KB' }}@endif</span>
         @if($item->title)<span class="reel-card-title">{{ $item->title }}</span>@endif
+        @if($feed)<span class="reel-card-stats">♥ {{ (int) $item->likes_count }} · 💬 {{ (int) $item->comments_count }}</span>@endif
         <div class="reel-card-actions">
             <a href="{{ $item->image_url }}" target="_blank" rel="noopener" class="reel-card-btn">Ver</a>
             <form method="POST" action="{{ route('dashboard.galeria.destroy', $item) }}" onsubmit="return confirm('¿Eliminar este reel?')">@csrf @method('DELETE')
                 <button type="submit" class="reel-card-btn is-danger">Eliminar</button>
             </form>
         </div>
+    </div>
+    @if($feed && $services->isNotEmpty())@include('dashboard.gallery._service', ['item' => $item])@endif
     </div>
     @endforeach
 </div>
@@ -109,6 +123,7 @@
 <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
     @foreach($items as $item)
     @php $isHero = $item->type === 'hero'; @endphp
+    <div>
     <div class="relative group rounded-2xl overflow-hidden aspect-square bg-white/5">
         <img src="{{ $item->image_url }}" alt="" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform">
         @if($isHero)
@@ -124,8 +139,39 @@
                 <button type="submit" class="bg-red-500 text-white px-3 py-1.5 rounded-lg text-xs font-medium">Eliminar</button>
             </form>
         </div>
+        @if($feed)<span class="absolute bottom-2 left-2 z-10 bg-black/60 text-white text-[11px] font-semibold px-2 py-0.5 rounded-full">♥ {{ (int) $item->likes_count }} · 💬 {{ (int) $item->comments_count }}</span>@endif
+    </div>
+    @if($feed && $services->isNotEmpty())@include('dashboard.gallery._service', ['item' => $item])@endif
     </div>
     @endforeach
+</div>
+@endif
+
+@if($feed)
+<div class="glass-card p-6 mt-6" id="comentarios">
+    <div class="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+        <div>
+            <h2 class="text-white font-bold text-lg">Comentarios de tus clientes</h2>
+            <p class="text-white/50 text-sm">Los dejan en tus fotos y reels desde tu página, con su Tribio Pass. Si alguno no te gusta, ocúltalo.</p>
+        </div>
+        @if($comments->isNotEmpty())<span class="badge">{{ $comments->count() }}</span>@endif
+    </div>
+    @forelse($comments as $c)
+    <div class="flex items-start gap-3 py-3 border-t border-white/10 {{ $c->hidden_at ? 'opacity-50' : '' }}">
+        @php $thumb = $c->item?->isVideo() ? $c->item->poster_url : $c->item?->image_url; @endphp
+        @if($thumb)<img src="{{ $thumb }}" alt="" class="w-10 h-14 rounded-lg object-cover flex-none" loading="lazy">@else<span class="w-10 h-14 rounded-lg bg-white/10 grid place-items-center flex-none">▶</span>@endif
+        <div class="min-w-0 flex-1">
+            <p class="text-white/60 text-xs"><b class="text-white">{{ $c->user?->name ?? 'Cliente' }}</b> · {{ $c->created_at->locale('es')->diffForHumans() }}@if($c->item?->title) · en «{{ $c->item->title }}»@endif @if($c->hidden_at)<span class="badge ml-1">Oculto</span>@endif</p>
+            <p class="text-white text-sm mt-0.5 break-words">{{ $c->body }}</p>
+        </div>
+        <form method="POST" action="{{ route('dashboard.galeria.comments.moderate', $c) }}">@csrf @method('PATCH')
+            <input type="hidden" name="hidden" value="{{ $c->hidden_at ? 0 : 1 }}">
+            <button type="submit" class="btn-ghost text-xs">{{ $c->hidden_at ? 'Mostrar' : 'Ocultar' }}</button>
+        </form>
+    </div>
+    @empty
+    <p class="text-white/40 text-sm">Aún no hay comentarios. Comparte tu página para que tus clientes vean tu trabajo.</p>
+    @endforelse
 </div>
 @endif
 @endsection

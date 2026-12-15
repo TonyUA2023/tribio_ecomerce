@@ -9,7 +9,7 @@ class GalleryItem extends Model
     protected $fillable = [
         'store_id', 'image_path', 'title', 'description',
         'link_url', 'type', 'sort_order', 'is_active', 'media_type',
-        'poster_path', 'duration', 'size_kb',
+        'poster_path', 'duration', 'size_kb', 'barber_service_id',
     ];
 
     /** Reels: up to 5 minutes and, once prepared, light enough to load fast on mobile data. */
@@ -52,5 +52,21 @@ class GalleryItem extends Model
     public function store()
     {
         return $this->belongsTo(Store::class);
+    }
+
+    /** The service the photo or reel shows: the page offers "Reservar este corte". */
+    public function service()
+    {
+        return $this->belongsTo(BarberService::class, 'barber_service_id');
+    }
+
+    public function likes()
+    {
+        return $this->hasMany(GalleryLike::class);
+    }
+
+    public function comments()
+    {
+        return $this->hasMany(GalleryComment::class);
     }
 }

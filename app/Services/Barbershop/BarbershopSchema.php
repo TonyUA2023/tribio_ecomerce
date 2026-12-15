@@ -54,4 +54,27 @@ class BarbershopSchema
 
         return $ready;
     }
+
+    /** Work feed (2026_12_15_100000): until it runs photos and reels show without service, likes or comments. */
+    public static function feedReady(): bool
+    {
+        static $ready = null;
+        if ($ready === true || Cache::get(self::CACHE_KEY . '.feed') === true) {
+            return $ready = true;
+        }
+
+        try {
+            $ready = Schema::hasTable('gallery_comments') && Schema::hasColumn('gallery_items', 'barber_service_id');
+        } catch (\Throwable $e) {
+            report($e);
+
+            return false;
+        }
+
+        if ($ready) {
+            Cache::put(self::CACHE_KEY . '.feed', true, now()->addDay());
+        }
+
+        return $ready;
+    }
 }

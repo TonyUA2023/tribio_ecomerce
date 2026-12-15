@@ -104,7 +104,7 @@ class BarbershopReelsTest extends TestCase
             ->assertJsonValidationErrors(['video' => 'pesa más de 50 MB']);
     }
 
-    public function test_the_page_shows_reels_with_their_cover_and_photos_apart(): void
+    public function test_the_page_shows_reels_with_their_cover_and_photos_in_one_grid(): void
     {
         $this->actingAs($this->owner)->post(route('dashboard.galeria.video'), [
             'video' => $this->fixture('reel-3s.mp4'), 'poster' => UploadedFile::fake()->image('p.jpg', 405, 720), 'title' => 'Degradado bajo',
@@ -114,12 +114,12 @@ class BarbershopReelsTest extends TestCase
         auth()->logout();
 
         $this->get(route('store.show', $this->store->slug))->assertOk()
-            ->assertSee('id="reels"', false)
+            ->assertSee('id="trabajo"', false)
             ->assertSee('Mira cómo')
             ->assertSee('poster="' . $reel->poster_url . '"', false)
             ->assertSee('data-src="' . $reel->image_url . '"', false)   // the video only loads when it's on screen
             ->assertSee('Degradado bajo')
-            ->assertSee('id="galeria"', false);
+            ->assertSee('class="work-tile"', false);
     }
 
     public function test_heavy_photos_are_stored_light(): void

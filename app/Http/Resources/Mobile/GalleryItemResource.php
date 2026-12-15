@@ -23,6 +23,9 @@ class GalleryItemResource extends JsonResource
             'duration'   => $this->duration !== null ? (int) $this->duration : null,
             'size_kb'    => $this->size_kb !== null ? (int) $this->size_kb : null,
             'title'      => $this->title,
+            'barber_service_id' => $this->barber_service_id !== null ? (int) $this->barber_service_id : null,
+            'likes'      => (int) ($this->likes_count ?? 0),
+            'comments'   => (int) ($this->comments_count ?? 0),
         ];
     }
 }
