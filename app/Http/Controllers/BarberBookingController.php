@@ -114,19 +114,27 @@ class BarberBookingController extends Controller
         return response()->json(['redirect' => $url]);
     }
 
-    /** POST …/reservas/{cita}/pago-manual {metodo, operacion} — "ya pagué por Yape/Plin/transferencia". */
+    /**
+     * POST …/reservas/{cita}/pago-manual {metodo, operacion, captura?} — "ya pagué por Yape/Plin/transferencia".
+     * The operation number is required; the screenshot of the payment is optional.
+     */
     public function report(Request $request, string $slug, string $cita): JsonResponse
     {
         [$store, $appointment] = $this->own($request, $slug, $cita);
         $data = $request->validate([
             'metodo'    => 'required|string|max:20',
             'operacion' => ['required', 'string', 'min:4', 'max:40', 'regex:/^[A-Za-z0-9\- ]+$/'],
-        ], [], ['operacion' => 'número de operación']);
+            'captura'   => 'nullable|file|image|mimes:jpg,jpeg,png,webp,heic,heif|max:8192',
+        ], [], ['operacion' => 'número de operación', 'captura' => 'captura del pago']);
 
         try {
             $appointment = $this->deposits->reportManual($appointment, $data['metodo'], $data['operacion']);
         } catch (BookingException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        if ($request->hasFile('captura') && \App\Services\Barbershop\BarbershopSchema::proofReady()) {
+            $this->deposits->attachProof($appointment, $request->file('captura'));
         }
 
         return response()->json(['appointment' => $this->present($appointment)]);

@@ -30,6 +30,8 @@ Route::get('/negocios', [\App\Http\Controllers\DirectoryController::class, 'inde
 Route::get('/negocios/buscar', [\App\Http\Controllers\DirectoryController::class, 'search'])->name('directory.search')->middleware('throttle:60,1');
 Route::get('/terminos-y-condiciones', [PublicController::class, 'terms'])->name('legal.terms');
 Route::get('/privacidad', [PublicController::class, 'privacy'])->name('legal.privacy');
+// Captura del Yape/Plin de un anticipo: solo con enlace firmado que vence en minutos (panel y app de la barbería).
+Route::get('/barberia/comprobantes/{cita}', [\App\Http\Controllers\DepositProofController::class, 'show'])->middleware('signed')->name('barbershop.deposit-proof');
 Route::get('/reembolsos', [PublicController::class, 'refunds'])->name('legal.refunds');
 Route::post('/plan/checkout', [SubscriptionController::class, 'checkout'])->name('plan.checkout');
 Route::get('/plan/{store}/pagar', [SubscriptionController::class, 'pay'])->middleware('auth')->name('plan.pay');
