@@ -34,7 +34,7 @@ class StorefrontHomeData
                                 ])
                                 ->get();
 
-        $galleryItems     = $store->galleryItems()->where('is_active', true)->limit($store->isBarbershop() ? 24 : 12)->get();   // barberías: fotos + reels
+        $galleryItems     = $store->galleryItems()->where('is_active', true)->limit($store->isBarbershop() ? 36 : 12)->get();   // barberías: fotos + reels
         $allProducts      = $store->activeProducts()
             ->where(fn($q) => $q->where('price', '>', 0)->orWhere('price_usd', '>', 0))
             ->with(['categories', 'category'])

@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Dashboard;
 
 use App\Http\Controllers\Controller;
+use App\Models\GalleryComment;
 use App\Models\GalleryItem;
+use App\Services\Barbershop\BarbershopSchema;
+use App\Services\Barbershop\WorkFeed;
 use App\Services\Media\ImageOptimizer;
 use App\Services\Media\VideoProbe;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class GalleryController extends Controller
 {
@@ -18,7 +22,47 @@ class GalleryController extends Controller
     {
         $store = $this->getStore();
         $items = $store->galleryItems;
-        return view('dashboard.gallery.index', compact('store', 'items'));
+        $feed = $store->isBarbershop() && BarbershopSchema::feedReady();
+        $services = $feed ? $store->barberServices()->get(['id', 'name', 'is_active']) : collect();
+        $comments = $feed
+            ? GalleryComment::whereIn('gallery_item_id', $items->pluck('id'))->with(['user:id,name', 'item:id,title,image_path,poster_path,media_type'])
+                ->latest()->limit(40)->get()
+            : collect();
+
+        return view('dashboard.gallery.index', compact('store', 'items', 'feed', 'services', 'comments'));
+    }
+
+    /** Barbershops: the title and the service a photo or reel shows ("Reservar este corte" on the page). */
+    public function update(Request $request, GalleryItem $item)
+    {
+        $store = $this->getStore();
+        abort_if($item->store_id !== $store->id, 403);
+        abort_unless($store->isBarbershop() && BarbershopSchema::feedReady(), 404);
+        $data = $request->validate([
+            'title'             => 'nullable|string|max:80',
+            'barber_service_id' => ['nullable', 'integer', Rule::exists('barber_services', 'id')->where('store_id', $store->id)],
+        ]);
+
+        $item->update([
+            'title'             => $request->has('title') ? (trim((string) $data['title']) ?: null) : $item->title,
+            'barber_service_id' => $data['barber_service_id'] ?? null,
+        ]);
+        $message = $item->barber_service_id
+            ? 'Listo: en tu página este trabajo muestra «Reservar este corte».'
+            : 'Listo: este trabajo ya no está vinculado a un servicio.';
+
+        return $request->expectsJson() ? response()->json(['message' => $message]) : back()->with('success', $message);
+    }
+
+    /** Hides a customer's comment from the page (or shows it again). */
+    public function moderateComment(Request $request, GalleryComment $comment, WorkFeed $feed)
+    {
+        $store = $this->getStore();
+        abort_if($comment->item?->store_id !== $store->id, 403);
+        $hide = !$request->has('hidden') || $request->boolean('hidden');
+        $feed->setHidden($comment, $hide);
+
+        return back()->with('success', $hide ? 'Comentario ocultado: ya no se ve en tu página.' : 'Comentario visible otra vez.');
     }
 
     public function store(Request $request)
@@ -59,6 +103,7 @@ class GalleryController extends Controller
             'video'  => "required|file|mimetypes:video/mp4,video/webm,video/quicktime|max:{$maxKb}",
             'poster' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
             'title'  => 'nullable|string|max:80',
+            'barber_service_id' => ['nullable', 'integer', Rule::exists('barber_services', 'id')->where('store_id', $store->id)],
         ], [
             'video.max'       => 'El video pesa más de ' . GalleryItem::REEL_MAX_MB . ' MB. Recórtalo o súbelo desde el panel para que lo aligeremos.',
             'video.mimetypes' => 'Sube un video MP4, WEBM o MOV.',
@@ -82,6 +127,7 @@ class GalleryController extends Controller
             'title'       => $request->input('title'),
             'type'        => 'photo',
             'media_type'  => 'video',
+            ...(BarbershopSchema::feedReady() ? ['barber_service_id' => $request->integer('barber_service_id') ?: null] : []),
             'duration'    => $seconds !== null ? (int) round($seconds) : null,
             'size_kb'     => (int) ceil($video->getSize() / 1024),
             'sort_order'  => ($store->galleryItems()->max('sort_order') ?? -1) + 1,

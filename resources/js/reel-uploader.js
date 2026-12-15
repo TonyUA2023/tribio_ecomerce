@@ -305,6 +305,8 @@ class ReelUploader {
             if (poster) data.append('poster', poster, poster.type === 'image/webp' ? 'portada.webp' : 'portada.jpg');
             const title = this.q('[data-reel-title]').value.trim();
             if (title) data.append('title', title);
+            const service = this.q('[data-reel-service]')?.value;
+            if (service) data.append('barber_service_id', service);
             const xhr = new XMLHttpRequest();
             this.xhr = xhr;
             xhr.open('POST', this.root.dataset.action);

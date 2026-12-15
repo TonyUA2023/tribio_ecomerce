@@ -206,6 +206,8 @@ Route::middleware(['auth', 'role:store_owner,super_admin', 'store.member', 'pos.
     Route::delete('/galeria/{item}', [GalleryController::class, 'destroy'])->name('galeria.destroy');
     Route::post('/galeria/reordenar', [GalleryController::class, 'reorder'])->name('galeria.reorder');
     Route::post('/galeria/{item}/hero', [GalleryController::class, 'toggleHero'])->name('galeria.toggle-hero');
+    Route::patch('/galeria/{item}', [GalleryController::class, 'update'])->name('galeria.update');
+    Route::patch('/galeria/comentarios/{comment}', [GalleryController::class, 'moderateComment'])->name('galeria.comments.moderate');
 
     // Pedidos
     // Clientes (ERP Fase 0): contactos armados desde los pedidos
@@ -475,6 +477,11 @@ Route::domain('{custom_domain}')
         Route::post('/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->whereNumber('cita')->middleware('throttle:booking-pay');
         Route::post('/reservas/{cita}/resena', [\App\Http\Controllers\BarberBookingController::class, 'review'])->whereNumber('cita')->middleware('throttle:booking-review');
         Route::post('/club', [\App\Http\Controllers\BarberBookingController::class, 'joinClub'])->middleware('throttle:booking-club');
+        // Barberías: me gusta y comentarios en las fotos y reels («Nuestro trabajo»).
+        Route::post('/trabajos/{item}/me-gusta', [\App\Http\Controllers\WorkFeedController::class, 'like'])->whereNumber('item')->middleware('throttle:work-like');
+        Route::get('/trabajos/{item}/comentarios', [\App\Http\Controllers\WorkFeedController::class, 'comments'])->whereNumber('item')->middleware('throttle:booking-browse');
+        Route::post('/trabajos/{item}/comentarios', [\App\Http\Controllers\WorkFeedController::class, 'comment'])->whereNumber('item')->middleware('throttle:work-comment');
+        Route::delete('/trabajos/{item}/comentarios/{comment}', [\App\Http\Controllers\WorkFeedController::class, 'destroyComment'])->whereNumber(['item', 'comment'])->middleware('throttle:work-comment');
     });
 
 // ────────── TIENDAS PÚBLICAS ESTÁNDAR ──────────
@@ -511,6 +518,11 @@ Route::prefix('tienda')->name('store.')->middleware('storefront')->group(functio
     Route::post('/{slug}/reservas/{cita}/pago-manual', [\App\Http\Controllers\BarberBookingController::class, 'report'])->name('booking.report')->whereNumber('cita')->middleware('throttle:booking-pay');
     Route::post('/{slug}/reservas/{cita}/resena', [\App\Http\Controllers\BarberBookingController::class, 'review'])->name('booking.review')->whereNumber('cita')->middleware('throttle:booking-review');
     Route::post('/{slug}/club', [\App\Http\Controllers\BarberBookingController::class, 'joinClub'])->name('booking.club')->middleware('throttle:booking-club');
+    // Me gusta y comentarios en «Nuestro trabajo» (leer es público; dar me gusta y comentar, con Tribio Pass).
+    Route::post('/{slug}/trabajos/{item}/me-gusta', [\App\Http\Controllers\WorkFeedController::class, 'like'])->name('work.like')->whereNumber('item')->middleware('throttle:work-like');
+    Route::get('/{slug}/trabajos/{item}/comentarios', [\App\Http\Controllers\WorkFeedController::class, 'comments'])->name('work.comments')->whereNumber('item')->middleware('throttle:booking-browse');
+    Route::post('/{slug}/trabajos/{item}/comentarios', [\App\Http\Controllers\WorkFeedController::class, 'comment'])->name('work.comment')->whereNumber('item')->middleware('throttle:work-comment');
+    Route::delete('/{slug}/trabajos/{item}/comentarios/{comment}', [\App\Http\Controllers\WorkFeedController::class, 'destroyComment'])->name('work.comment.destroy')->whereNumber(['item', 'comment'])->middleware('throttle:work-comment');
     Route::get('/{slug}/reservas/pago/{reference}/{token}', [\App\Http\Controllers\BarberBookingController::class, 'paymentReturn'])->name('booking.return');
 });
 

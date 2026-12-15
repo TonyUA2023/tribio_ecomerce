@@ -80,6 +80,7 @@
 
     $storeBase   = rtrim($store->exists ? $store->url : url('/tienda/' . $store->slug), '/');
     $bookingUrls['club'] = $storeBase . '/club';
+    $bookingUrls['work'] = $storeBase . '/trabajos';
 
     // Promoción: en vivo, la vigente del panel (Barbería → Promociones); en modo muestra, la de ejemplo.
     $promo = null;
@@ -113,8 +114,8 @@
     $products    = collect($featuredProducts ?? [])->isNotEmpty() ? collect($featuredProducts) : $pageItems;
     $products    = $store->sellsProducts() ? $products->take(8) : collect();
     $media       = collect($galleryItems ?? []);
-    $reels       = $media->filter->isVideo()->take(10)->values();
-    $gallery     = $media->reject->isVideo()->take(8);
+    // «Nuestro trabajo»: fotos y reels juntos, en el orden del panel (cuadrícula pequeña + visor vertical).
+    $work        = $media->values();
     $fmtHour     = fn (string $h) => \Illuminate\Support\Carbon::createFromFormat('H:i', $h)->format('g:i a');
 
     // Tribio Pass del visitante: los términos se aceptan una sola vez al crear/completar la cuenta.
@@ -127,6 +128,9 @@
         'whatsapp'         => $authUser->whatsapp_opt_in_at !== null,
     ] : null;
     $googleReady = filled(config('services.google.client_id'));
+    $workFeed    = $store->exists && $work->isNotEmpty()
+        ? app(\App\Services\Barbershop\WorkFeed::class)->publicItems($store, $work, $customer ? $authUser : null)
+        : [];
     // The owner (or their team) looking at a page still in example mode gets told why, and what to do.
     $ownerPreview = !$live && $store->exists && $store->isBarbershop() && $authUser
         && app(\App\Services\Team\TeamAccess::class)->manages($authUser, $store);
@@ -388,20 +392,25 @@
 
         /* Gallery */
         /* Reels: vertical videos, previews play muted while visible; tap opens them with sound */
-        .reels { display: grid; justify-content: safe center; grid-auto-flow: column; grid-auto-columns: minmax(200px, 23%); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 2px 14px; scrollbar-width: thin; }
-        .reel { position: relative; aspect-ratio: 9 / 16; border-radius: 20px; overflow: hidden; background: var(--card); border: 1px solid var(--line); scroll-snap-align: start; cursor: pointer; padding: 0; text-align: left; color: #fff; transition: transform .25s ease, box-shadow .25s ease; }
-        .reel:hover { transform: translateY(-4px); box-shadow: 0 22px 40px -22px rgba(74,149,214,.55); }
-        .reel video, .reel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-        .reel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.45) 0, transparent 26%, transparent 58%, rgba(0,0,0,.8) 100%); }
-        .reel-dur { position: absolute; z-index: 1; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); font-size: 12px; font-weight: 700; backdrop-filter: blur(6px); }
-        .reel-dur svg { width: 11px; height: 11px; }
-        .reel-cap { position: absolute; z-index: 1; left: 14px; right: 14px; bottom: 16px; font-weight: 800; font-size: 15px; line-height: 1.25; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
-        .reel-cap small { display: block; margin-top: 4px; font-weight: 600; font-size: 12px; color: rgba(255,255,255,.75); }
-        .reel-play { position: absolute; z-index: 1; top: 50%; left: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35); backdrop-filter: blur(8px); opacity: 0; transform: scale(.85); transition: opacity .2s, transform .2s; }
-        .reel-play svg { width: 22px; height: 22px; margin-left: 3px; }
-        .reel:hover .reel-play, .reel:focus-visible .reel-play, .reel.is-still .reel-play { opacity: 1; transform: none; }
-        @media (max-width: 800px) { .reels { grid-auto-columns: 62%; } }
-        .reel-viewer { position: fixed; inset: 0; z-index: 90; background: #050608; }
+        /* «Nuestro trabajo»: cuadrícula pequeña al estilo TikTok */
+        .work-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; max-width: 980px; margin: 0 auto; border-radius: 14px; overflow: hidden; }
+        @media (min-width: 640px) { .work-grid { grid-template-columns: repeat(4, 1fr); } }
+        @media (min-width: 1000px) { .work-grid { grid-template-columns: repeat(5, 1fr); } }
+        .work-tile { position: relative; aspect-ratio: 3 / 4; background: var(--card); overflow: hidden; padding: 0; color: #fff; -webkit-tap-highlight-color: transparent; }
+        .work-tile img, .work-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .35s ease, filter .15s ease; }
+        .work-tile:hover img, .work-tile:hover video { transform: scale(1.05); }
+        .work-tile:active img, .work-tile:active video { filter: brightness(.8); }
+        .work-tile::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 62%, rgba(0,0,0,.62)); pointer-events: none; }
+        .work-tile:focus-visible { outline: 2px solid var(--blue-2); outline-offset: -2px; }
+        .work-stat { position: absolute; z-index: 1; left: 6px; bottom: 5px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+        .work-stat svg { width: 13px; height: 13px; }
+        .work-kind { position: absolute; z-index: 1; top: 6px; right: 6px; width: 18px; height: 18px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.8)); }
+        .work-kind svg { width: 100%; height: 100%; }
+        .work-svc { position: absolute; z-index: 1; top: 6px; left: 6px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.55); backdrop-filter: blur(4px); }
+        .work-svc svg { width: 12px; height: 12px; }
+        .work-more { display: flex; margin: 18px auto 0; }
+        .reel-viewer { position: fixed; inset: 0; z-index: 90; background: #050608; animation: workIn .18s ease-out; }
+        @keyframes workIn { from { opacity: 0; transform: scale(.97); } }
         .reel-track { height: 100%; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; overscroll-behavior: contain; }
         .reel-track::-webkit-scrollbar { display: none; }
         .reel-slide { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; display: grid; place-items: center; }
@@ -411,10 +420,50 @@
         .reel-frame.is-wide video { object-fit: contain; }
         .reel-bar { position: absolute; z-index: 2; top: 10px; left: 12px; right: 12px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.25); overflow: hidden; }
         .reel-bar i { display: block; height: 100%; width: 0; background: #fff; }
-        .reel-info { position: absolute; z-index: 2; left: 16px; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-        .reel-info b { display: block; font-size: 16px; text-shadow: 0 2px 10px rgba(0,0,0,.7); }
-        .reel-info small { color: rgba(255,255,255,.75); font-size: 13px; }
-        .reel-info .btn { flex: none; }
+        .reel-info { position: absolute; z-index: 2; left: 16px; right: 84px; bottom: calc(80px + env(safe-area-inset-bottom)); color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.7); }
+        .reel-info b { display: block; font-size: 16px; }
+        .reel-info p { margin-top: 4px; font-size: 14px; line-height: 1.35; color: rgba(255,255,255,.92); }
+        .work-chip { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,.18); backdrop-filter: blur(6px); font-size: 13px; font-weight: 700; text-shadow: none; }
+        .work-chip svg { width: 14px; height: 14px; }
+        .work-cta { position: absolute; z-index: 3; left: 14px; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 50px; }
+        .reel-frame.is-photo > img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; }
+        .work-blur { position: absolute; inset: -30px; background: center / cover no-repeat; filter: blur(26px) brightness(.5); }
+        .work-rail { position: absolute; z-index: 3; right: 8px; bottom: calc(92px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 16px; }
+        .work-avatar { width: 46px; height: 46px; border-radius: 50%; border: 2px solid #fff; object-fit: cover; background: #fff; margin-bottom: 4px; }
+        .work-act { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 48px; color: #fff; font-size: 12px; font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.6); -webkit-tap-highlight-color: transparent; }
+        .work-act svg { width: 34px; height: 34px; filter: drop-shadow(0 2px 4px rgba(0,0,0,.45)); transition: transform .15s ease, color .15s ease; }
+        .work-act:active svg { transform: scale(.85); }
+        .work-act.is-on svg { color: #fe2c55; animation: workPop .35s ease; }
+        @keyframes workPop { 50% { transform: scale(1.25); } }
+        .work-burst { position: absolute; z-index: 3; top: 50%; left: 50%; width: 110px; height: 110px; margin: -55px 0 0 -55px; color: #fe2c55; pointer-events: none; animation: workBurst .8s ease forwards; }
+        .work-burst svg { width: 100%; height: 100%; filter: drop-shadow(0 6px 18px rgba(0,0,0,.4)); }
+        @keyframes workBurst { 0% { transform: scale(.3) rotate(-12deg); opacity: 0; } 25% { transform: scale(1.15) rotate(-12deg); opacity: 1; } 60% { transform: scale(1) rotate(-12deg); opacity: 1; } 100% { transform: scale(1.35) translateY(-60px) rotate(-12deg); opacity: 0; } }
+        .work-sheet { position: fixed; inset: 0; z-index: 95; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; justify-content: center; }
+        .work-sheet-panel { width: min(560px, 100%); height: 70dvh; display: flex; flex-direction: column; background: #fff; color: #161823; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); animation: workUp .22s ease-out; }
+        .work-sheet-panel.is-small { height: auto; gap: 12px; padding: 24px 20px calc(20px + env(safe-area-inset-bottom)); text-align: center; }
+        .work-sheet-panel.is-small b { font-size: 17px; }
+        .work-sheet-panel.is-small p { color: #6b7280; font-size: 14px; }
+        @keyframes workUp { from { transform: translateY(100%); } }
+        .work-sheet header { position: relative; display: flex; align-items: center; justify-content: center; padding: 14px 48px; font-size: 14px; border-bottom: 1px solid #eee; }
+        .work-sheet header button { position: absolute; right: 8px; top: 6px; width: 38px; height: 38px; font-size: 18px; color: #333; }
+        .work-comments { flex: 1; overflow-y: auto; padding: 6px 16px; overscroll-behavior: contain; }
+        .work-c { display: flex; gap: 10px; padding: 10px 0; }
+        .work-c-av { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: #e8edf3; color: #2b3440; font-weight: 800; }
+        .work-c-av img { width: 100%; height: 100%; object-fit: cover; }
+        .work-c small { color: #8a9099; font-size: 12px; }
+        .work-c small b { color: #4b5563; }
+        .work-c p { margin-top: 2px; font-size: 14px; line-height: 1.4; word-break: break-word; }
+        .work-c button { margin-top: 4px; font-size: 12px; color: #8a9099; }
+        .work-empty { padding: 40px 0; text-align: center; color: #8a9099; font-size: 14px; }
+        .work-c-form { display: flex; gap: 8px; padding: 10px 12px 6px; border-top: 1px solid #eee; }
+        .work-c-form > div { display: flex; gap: 8px; width: 100%; }
+        .work-c-form input { flex: 1; min-width: 0; height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid #e3e3e3; background: #f4f5f7; color: #161823; font: inherit; font-size: 16px; }
+        .work-c-form input:focus { outline: 2px solid color-mix(in srgb, var(--blue) 45%, transparent); }
+        .work-c-form .send { padding: 0 10px; color: #fe2c55; font-weight: 800; }
+        .work-c-form .send:disabled { opacity: .35; cursor: default; }
+        .work-c-note { padding: 0 16px 8px; color: #8a9099; font-size: 11px; }
+        .work-c-error { padding: 0 16px 6px; color: #d4183d; font-size: 13px; }
+        .work-toast { position: fixed; z-index: 96; left: 50%; top: 42%; transform: translateX(-50%); max-width: 86vw; padding: 10px 18px; border-radius: 10px; background: rgba(0,0,0,.78); color: #fff; font-size: 14px; font-weight: 600; text-align: center; }
         .reel-frame::after { content: ''; position: absolute; inset: auto 0 0 0; height: 40%; background: linear-gradient(transparent, rgba(0,0,0,.75)); pointer-events: none; }
         .reel-tap { position: absolute; z-index: 2; inset: 0 0 90px 0; display: grid; place-items: center; background: transparent; }
         .reel-tap span { width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.45); backdrop-filter: blur(6px); }
@@ -425,12 +474,6 @@
         .reel-ctrl.prev, .reel-ctrl.next { right: max(16px, calc(50vw - 330px)); }
         .reel-ctrl.prev { top: calc(50% - 54px); } .reel-ctrl.next { top: calc(50% + 8px); }
         @media (max-width: 800px) { .reel-ctrl.prev, .reel-ctrl.next { display: none; } }
-        .gallery { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 220px; gap: 12px; }
-        .gallery a:nth-child(1) { grid-row: span 2; grid-column: span 2; }
-        .gallery a { border-radius: 16px; overflow: hidden; background: var(--card); }
-        .gallery img { width: 100%; height: 100%; object-fit: cover; transition: transform .5s ease; }
-        .gallery a:hover img { transform: scale(1.05); }
-        @media (max-width: 800px) { .gallery { grid-template-columns: repeat(2, 1fr); grid-auto-rows: 160px; } }
 
         /* Visit */
         .visit { display: grid; grid-template-columns: 1fr 1.2fr; gap: 24px; }
@@ -567,6 +610,9 @@
     <symbol id="i-gift" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 13h18M12 9v12M12 9S10.5 4 8 4.5 7 9 12 9zm0 0s1.5-5 4-4.5S17 9 12 9z"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.2l-1.4-1.3C5.4 15.3 2 12.2 2 8.4 2 5.3 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.3 22 8.4c0 3.8-3.4 6.9-8.6 11.5z"/></symbol>
+    <symbol id="i-comment" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5c5.8 0 10.3 3.9 10.3 8.9 0 5-4.5 8.9-10.3 8.9-1.1 0-2.2-.1-3.2-.4L4 22l1.2-4.2C3 16.2 1.7 14 1.7 11.4c0-5 4.5-8.9 10.3-8.9zM7.5 10.2a1.3 1.3 0 100 2.6 1.3 1.3 0 000-2.6zm4.5 0a1.3 1.3 0 100 2.6 1.3 1.3 0 000-2.6zm4.5 0a1.3 1.3 0 100 2.6 1.3 1.3 0 000-2.6z"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 3.5l9 8.2-9 8.3v-4.8c-5.6-.2-9.3 1.6-11.5 5.6.6-6.4 4.1-11 11.5-11.8z"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
     <symbol id="i-wa" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1112 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 01-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 00-.7.3 3 3 0 00-.9 2.2 5.2 5.2 0 001.1 2.7 11.8 11.8 0 004.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></symbol>
 </svg>
@@ -583,8 +629,7 @@
             @if($club['enabled'])<a href="#club">{{ $brand['club'] }}</a>@endif
             @if($reviews['count'] > 0)<a href="#resenas">Reseñas</a>@endif
             @if($products->isNotEmpty())<a href="#productos">Productos</a>@endif
-            @if($reels->isNotEmpty())<a href="#reels">Reels</a>@endif
-            @if($gallery->isNotEmpty())<a href="#galeria">Galería</a>@endif
+            @if($work->isNotEmpty())<a href="#trabajo">Trabajos</a>@endif
             <a href="#visitanos">Visítanos</a>
         </nav>
         <button class="btn btn-blue btn-sm" @click="book()">
@@ -830,74 +875,141 @@
 </section>
 @endif
 
-{{-- ═══ Reels (videos verticales del trabajo) ═══ --}}
-@if($reels->isNotEmpty())
-<section id="reels" class="section" style="padding-top:0">
+{{-- ═══ Nuestro trabajo: cuadrícula pequeña (como un perfil de TikTok) y visor vertical con me gusta y comentarios ═══ --}}
+@if($work->isNotEmpty())
+<section id="trabajo" class="section" style="padding-top:0">
     <div class="wrap">
         <div class="section-head reveal">
-            <span class="kicker"><svg><use href="#i-play"/></svg> Reels</span>
+            <span class="kicker"><svg><use href="#i-scissors"/></svg> Nuestro trabajo</span>
             <h2 class="display">Mira cómo <span class="metal">trabajamos</span></h2>
-            <p>Toca un reel para verlo en grande y con sonido.</p>
+            <p>Toca una foto o un video para verlo en grande. ¿Te gustó un corte? Resérvalo desde ahí.</p>
         </div>
-        <div class="reels" role="list">
-            @foreach($reels as $i => $reel)
-                <button type="button" class="reel reveal" role="listitem" @click="openReel({{ $i }})" aria-label="Ver reel{{ $reel->title ? ': ' . $reel->title : '' }}">
-                    <video class="reel-preview" muted loop playsinline @if($reel->poster_url) preload="none" poster="{{ $reel->poster_url }}" data-src="{{ $reel->image_url }}" @else src="{{ $reel->image_url }}#t=0.5" preload="metadata" @endif aria-hidden="true"></video>
-                    @if($reel->durationLabel())<span class="reel-dur"><svg><use href="#i-play"/></svg> {{ $reel->durationLabel() }}</span>@endif
-                    <span class="reel-play" aria-hidden="true"><svg><use href="#i-play"/></svg></span>
-                    @if($reel->title)<span class="reel-cap">{{ $reel->title }}</span>@endif
+        <div class="work-grid reveal" role="list">
+            @foreach($work as $i => $item)
+                @php $w = $workFeed[$i] ?? null; @endphp
+                @continue(!$w)
+                <button type="button" class="work-tile" role="listitem" @if($i >= 15) x-show="workAll" x-cloak @endif
+                        @click="openWork({{ $i }})" @pointerdown="warmWork({{ $i }})"
+                        aria-label="Ver {{ $w['video'] ? 'video' : 'foto' }}{{ $w['title'] ? ': ' . $w['title'] : '' }}{{ $w['service'] ? ' · ' . $w['service']['name'] : '' }}">
+                    @if($w['poster'])
+                        <img src="{{ $w['poster'] }}" alt="{{ $w['alt'] }}" loading="lazy" decoding="async">
+                    @else
+                        <video src="{{ $w['src'] }}#t=0.5" muted playsinline preload="metadata" aria-hidden="true"></video>
+                    @endif
+                    @if($w['service'])<span class="work-svc" aria-hidden="true"><svg><use href="#i-scissors"/></svg></span>@endif
+                    @if($w['video'])<span class="work-kind" aria-hidden="true"><svg><use href="#i-play"/></svg></span>@endif
+                    <span class="work-stat" aria-hidden="true"><svg><use href="#i-heart"/></svg> <b x-text="fmtCount(work[{{ $i }}].likes)">{{ $w['likes'] }}</b></span>
                 </button>
             @endforeach
         </div>
+        @if(count($workFeed) > 15)
+            <button type="button" class="btn btn-ghost btn-sm work-more" x-show="!workAll" @click="workAll = true">Ver más trabajos ({{ count($workFeed) - 15 }})</button>
+        @endif
     </div>
 </section>
 
-<div class="reel-viewer" x-show="reel !== null" x-cloak role="dialog" aria-modal="true" aria-label="Reels de {{ $store->name }}"
-     @keydown.escape.window="closeReel()" @keydown.arrow-down.window.prevent="reel !== null && stepReel(1)" @keydown.arrow-up.window.prevent="reel !== null && stepReel(-1)">
+<div class="reel-viewer" x-show="reel !== null" x-cloak role="dialog" aria-modal="true" aria-label="Trabajos de {{ $store->name }}"
+     @keydown.escape.window="if (reel === null) return; if (commentsOpen) commentsOpen = false; else if (workLogin) workLogin = null; else closeWork()"
+     @keydown.arrow-down.window="if (reel !== null && !commentsOpen) { $event.preventDefault(); stepReel(1) }"
+     @keydown.arrow-up.window="if (reel !== null && !commentsOpen) { $event.preventDefault(); stepReel(-1) }">
     <div class="reel-track" x-ref="reelTrack" @scroll.debounce.100ms="reelScrolled()">
-        @foreach($reels as $i => $reel)
+        @foreach($work as $i => $item)
+            @php $w = $workFeed[$i] ?? null; @endphp
+            @continue(!$w)
             <div class="reel-slide">
-                <div class="reel-frame">
-                    <video data-reel="{{ $i }}" data-src="{{ $reel->image_url }}" @if($reel->poster_url) poster="{{ $reel->poster_url }}" @endif loop playsinline preload="none"
-                           @timeupdate="reelTime($event)" @loadedmetadata="$event.target.parentElement.classList.toggle('is-wide', $event.target.videoWidth > $event.target.videoHeight)"></video>
-                    <span class="reel-bar" aria-hidden="true"><i></i></span>
-                    <button type="button" class="reel-tap" @click="toggleReel($event)" :aria-label="reelPaused ? 'Reproducir' : 'Pausar'">
-                        <span x-show="reelPaused && reel === {{ $i }}"><svg><use href="#i-play"/></svg></span>
+                <div class="reel-frame{{ $w['video'] ? '' : ' is-photo' }}">
+                    @if($w['video'])
+                        <video data-src="{{ $w['src'] }}" @if($w['poster']) poster="{{ $w['poster'] }}" @endif loop playsinline preload="none"
+                               @timeupdate="reelTime($event)" @loadedmetadata="$event.target.parentElement.classList.toggle('is-wide', $event.target.videoWidth > $event.target.videoHeight)"></video>
+                        <span class="reel-bar" aria-hidden="true"><i></i></span>
+                    @else
+                        <span class="work-blur" aria-hidden="true"></span>
+                        <img data-src="{{ $w['src'] }}" alt="{{ $w['alt'] }}">
+                    @endif
+                    <button type="button" class="reel-tap" @click="tapWork({{ $i }})" aria-label="{{ $w['video'] ? 'Pausar o reproducir (doble toque: me gusta)' : 'Doble toque: me gusta' }}">
+                        @if($w['video'])<span x-show="reelPaused && reel === {{ $i }}"><svg><use href="#i-play"/></svg></span>@endif
                     </button>
-                    <div class="reel-info">
-                        <div><b>{{ $reel->title ?: 'Nuestro trabajo' }}</b><small>{{ $store->name }}{{ $reel->durationLabel() ? ' · ' . $reel->durationLabel() : '' }}</small></div>
-                        <button type="button" class="btn btn-blue btn-sm" @click="closeReel(); book()"><svg><use href="#i-cal"/></svg> Reservar</button>
+                    <span class="work-burst" x-show="burst === {{ $i }}" x-cloak aria-hidden="true"><svg><use href="#i-heart"/></svg></span>
+                    <div class="work-rail">
+                        <img class="work-avatar" src="{{ $logo }}" alt="">
+                        <button type="button" class="work-act" :class="work[{{ $i }}].liked && 'is-on'" @click="likeWork({{ $i }})" :aria-pressed="work[{{ $i }}].liked ? 'true' : 'false'" aria-label="Me gusta">
+                            <svg><use href="#i-heart"/></svg><b x-text="fmtCount(work[{{ $i }}].likes)"></b>
+                        </button>
+                        <button type="button" class="work-act" @click="openComments()" aria-label="Comentarios">
+                            <svg><use href="#i-comment"/></svg><b x-text="fmtCount(work[{{ $i }}].comments)"></b>
+                        </button>
+                        <button type="button" class="work-act" @click="shareWork({{ $i }})" aria-label="Compartir">
+                            <svg><use href="#i-share"/></svg><b>Compartir</b>
+                        </button>
                     </div>
+                    <div class="reel-info">
+                        <b>{{ $store->name }}</b>
+                        @if($w['title'])<p>{{ $w['title'] }}</p>@endif
+                        @if($w['service'])<span class="work-chip"><svg><use href="#i-scissors"/></svg> {{ $w['service']['name'] }} · S/ {{ $fmtMoney($w['service']['price']) }}</span>@endif
+                    </div>
+                    <button type="button" class="btn btn-blue work-cta" @click="bookWork({{ $i }})"><svg><use href="#i-cal"/></svg> {{ $w['service'] ? 'Reservar este corte' : 'Reservar mi cita' }}</button>
                 </div>
             </div>
         @endforeach
     </div>
-    <button type="button" class="reel-ctrl close" @click="closeReel()" aria-label="Cerrar">✕</button>
-    <button type="button" class="reel-ctrl sound" @click="reelMuted = !reelMuted; syncReelSound()" :aria-label="reelMuted ? 'Activar sonido' : 'Silenciar'" x-text="reelMuted ? '🔇' : '🔊'"></button>
-    @if($reels->count() > 1)
-    <button type="button" class="reel-ctrl prev" @click="stepReel(-1)" aria-label="Reel anterior">↑</button>
-    <button type="button" class="reel-ctrl next" @click="stepReel(1)" aria-label="Reel siguiente">↓</button>
+    <button type="button" class="reel-ctrl close" @click="closeWork()" aria-label="Cerrar">✕</button>
+    <button type="button" class="reel-ctrl sound" x-show="work[reel]?.video" @click="reelMuted = !reelMuted; syncReelSound()" :aria-label="reelMuted ? 'Activar sonido' : 'Silenciar'" x-text="reelMuted ? '🔇' : '🔊'"></button>
+    @if(count($workFeed) > 1)
+    <button type="button" class="reel-ctrl prev" @click="stepReel(-1)" aria-label="Anterior">↑</button>
+    <button type="button" class="reel-ctrl next" @click="stepReel(1)" aria-label="Siguiente">↓</button>
     @endif
-</div>
-@endif
 
-{{-- ═══ Galería (fotos del negocio) ═══ --}}
-@if($gallery->isNotEmpty())
-<section id="galeria" class="section" style="padding-top:0">
-    <div class="wrap">
-        <div class="section-head reveal">
-            <span class="kicker"><svg><use href="#i-scissors"/></svg> Galería</span>
-            <h2 class="display">Nuestro <span class="metal">trabajo</span></h2>
-        </div>
-        <div class="gallery">
-            @foreach($gallery as $item)
-                <a class="reveal" href="{{ $item->link_url ?: $item->image_url }}" target="_blank" rel="noopener">
-                    <img src="{{ $item->image_url }}" alt="{{ $item->title ?: 'Trabajo de ' . $store->name }}" loading="lazy">
-                </a>
-            @endforeach
+    {{-- Comentarios: como en TikTok, una hoja que sube sobre el video --}}
+    <div class="work-sheet" x-show="commentsOpen" x-cloak @click.self="commentsOpen = false">
+        <div class="work-sheet-panel" role="dialog" aria-modal="true" aria-label="Comentarios">
+            <header><b x-text="(work[reel]?.comments || 0) === 1 ? '1 comentario' : `${fmtCount(work[reel]?.comments || 0)} comentarios`"></b><button type="button" @click="commentsOpen = false" aria-label="Cerrar comentarios">✕</button></header>
+            <div class="work-comments">
+                <p class="work-empty" x-show="commentsLoading">Cargando comentarios…</p>
+                <p class="work-empty" x-show="!commentsLoading && !commentList.length">Aún no hay comentarios. ¡Sé el primero!</p>
+                <template x-for="c in commentList" :key="c.id">
+                    <div class="work-c">
+                        <span class="work-c-av"><template x-if="c.avatar"><img :src="c.avatar" alt="" referrerpolicy="no-referrer"></template><span x-show="!c.avatar" x-text="c.name.charAt(0)"></span></span>
+                        <div>
+                            <small><b x-text="c.name"></b> · <span x-text="c.ago"></span></small>
+                            <p x-text="c.body"></p>
+                            <button type="button" x-show="c.mine" @click="deleteComment(c)">Eliminar</button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+            <p class="work-c-error" x-show="commentError" x-text="commentError" role="alert"></p>
+            <form class="work-c-form" @submit.prevent="sendComment()">
+                <div x-show="customer">
+                    <input type="text" x-model="commentText" maxlength="300" placeholder="Añade un comentario…" aria-label="Tu comentario" enterkeyhint="send">
+                    <button type="submit" class="send" :disabled="!commentText.trim() || saving" x-text="saving ? '…' : 'Enviar'"></button>
+                </div>
+                <div x-show="!customer">
+                    @if($googleReady)
+                        <button type="button" class="btn btn-google" @click="loginForWork('comment')"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 01-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0012 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 010-4.6V6.6h-4a12 12 0 000 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 001.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg> Inicia sesión para comentar</button>
+                    @else
+                        <p class="work-c-note" style="padding:6px 4px">Pronto podrás comentar con tu Tribio Pass.</p>
+                    @endif
+                </div>
+            </form>
+            <small class="work-c-note" x-show="customer">Tu comentario es público y se ve con tu nombre corto (ej. «Juan P.»).</small>
         </div>
     </div>
-</section>
+
+    {{-- Me gusta sin sesión: se pide entrar con Google y se vuelve al mismo trabajo --}}
+    <div class="work-sheet" x-show="workLogin" x-cloak @click.self="workLogin = null">
+        <div class="work-sheet-panel is-small" role="dialog" aria-modal="true" aria-label="Inicia sesión">
+            <b>Inicia sesión para dar me gusta</b>
+            <p>Con tu Tribio Pass también reservas en un toque y sumas sellos del {{ $brand['club'] }}.</p>
+            @if($googleReady)
+                <button type="button" class="btn btn-google" @click="loginForWork('like')"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 01-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0012 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 010-4.6V6.6h-4a12 12 0 000 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 001.3 6.6l4 3.1c.9-2.8 3.6-4.9 6.7-4.9z"/></svg> Continuar con Google</button>
+            @else
+                <p>El acceso con Google aún no está disponible.</p>
+            @endif
+            <button type="button" class="btn btn-ghost" style="color:#161823;border-color:#e5e7eb" @click="workLogin = null">Ahora no</button>
+        </div>
+    </div>
+    <div class="work-toast" x-show="workToast" x-cloak x-text="workToast" role="status"></div>
+</div>
 @endif
 
 {{-- ═══ Horario y ubicación ═══ --}}
@@ -1194,6 +1306,7 @@
         const storeName = @json($store->name);
         const urls = @json($bookingUrls);
         const PENDING = 'mb_pending_booking';
+        const PENDING_WORK = 'mb_pending_work';
         const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
         const MON = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
         const pad = n => String(n).padStart(2, '0');
@@ -1228,15 +1341,7 @@
                 this.resumePending();
                 this.resumePayment();
                 if (this.customer && live && sessionStorage.getItem(PENDING_CLUB)) { sessionStorage.removeItem(PENDING_CLUB); this.joinClub(); }
-                // Reel previews: load only when on screen, play muted while visible (not on "save data").
-                const saveData = navigator.connection?.saveData || matchMedia('(prefers-reduced-motion: reduce)').matches;
-                const vo = new IntersectionObserver(es => es.forEach(e => {
-                    const v = e.target;
-                    if (!e.isIntersecting || saveData || this.reel !== null) { v.pause(); v.parentElement.classList.add('is-still'); return; }
-                    if (v.dataset.src && !v.src) v.src = v.dataset.src;
-                    v.play().then(() => v.parentElement.classList.remove('is-still')).catch(() => v.parentElement.classList.add('is-still'));
-                }), { threshold: .6 });
-                document.querySelectorAll('video.reel-preview').forEach(v => { v.parentElement.classList.add('is-still'); vo.observe(v); });
+                this.resumeWork();
                 setInterval(() => this.clock(), 1000);
                 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
                 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
@@ -1260,31 +1365,52 @@
             },
             bookWith(barberId) { this.barber = barberId; this.book(); },
 
-            // ── Reels: visor vertical a pantalla completa (desliza para pasar al siguiente) ──
-            reel: null, reelPaused: false, reelMuted: false,
-            reelVideos() { return [...(this.$refs.reelTrack?.querySelectorAll('video[data-reel]') || [])]; },
-            openReel(i) {
-                document.querySelectorAll('video.reel-preview').forEach(v => v.pause());
-                this.reel = i; this.reelPaused = false;
+            // ── Nuestro trabajo: visor vertical a pantalla completa (desliza para pasar), con me gusta y comentarios ──
+            work: @json($workFeed), workAll: false, reel: null, reelPaused: false, reelMuted: false, burst: null,
+            commentsOpen: false, commentList: [], commentsLoading: false, commentText: '', commentError: '', workLogin: null, workToast: '',
+            fmtCount(n) {
+                n = Number(n) || 0;
+                if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')} M`;
+                if (n >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, '')} mil`;
+                return String(n);
+            },
+            slides() { return [...(this.$refs.reelTrack?.querySelectorAll('.reel-slide') || [])]; },
+            // Photos load when they are near; videos only start downloading when they are about to be seen.
+            loadSlide(el, preload) {
+                const img = el.querySelector('img[data-src]');
+                if (img && !img.getAttribute('src')) {
+                    img.src = img.dataset.src;
+                    const blur = el.querySelector('.work-blur'); if (blur) blur.style.backgroundImage = `url(${JSON.stringify(img.dataset.src)})`;
+                }
+                const v = el.querySelector('video[data-src]');
+                if (v && preload && !v.getAttribute('src')) { v.preload = preload; v.src = v.dataset.src; }
+            },
+            // Touching a tile starts loading it, so the viewer opens already playing.
+            warmWork(i) { const el = this.slides()[i]; if (el) this.loadSlide(el, 'auto'); },
+            openWork(i) {
+                if (!this.work[i]) return;
+                this.reel = i; this.reelPaused = false; this.commentsOpen = false;
                 document.documentElement.style.overflow = 'hidden';
+                history.replaceState(null, '', `${location.pathname}${location.search}#trabajo-${this.work[i].id}`);
                 this.$nextTick(() => {
                     const track = this.$refs.reelTrack;
                     track.scrollTop = i * track.clientHeight;
-                    this.playReel(i);
+                    this.activate(i);
                 });
             },
-            closeReel() {
+            closeWork() {
                 if (this.reel === null) return;
-                this.reelVideos().forEach(v => v.pause());
-                this.reel = null;
+                this.slides().forEach(el => el.querySelector('video')?.pause());
+                this.reel = null; this.commentsOpen = false; this.workLogin = null;
                 document.documentElement.style.overflow = '';
+                if (location.hash.startsWith('#trabajo-')) history.replaceState(null, '', `${location.pathname}${location.search}`);
             },
-            playReel(i) {
-                this.reelVideos().forEach((v, n) => {
-                    if (n !== i) { v.pause(); return; }
-                    if (!v.src) v.src = v.dataset.src;
-                    // Preload the next one so swiping feels instant.
-                    const next = this.reelVideos()[i + 1]; if (next && !next.src) { next.preload = 'metadata'; next.src = next.dataset.src; }
+            activate(i) {
+                this.slides().forEach((el, n) => {
+                    const v = el.querySelector('video');
+                    if (n !== i) { v?.pause(); if (Math.abs(n - i) === 1) this.loadSlide(el, 'metadata'); return; }
+                    this.loadSlide(el, 'auto');
+                    if (!v) { this.reelPaused = false; return; }
                     v.muted = this.reelMuted;
                     v.play().then(() => { this.reelPaused = false; }).catch(() => {
                         // Some phones refuse sound without a fresh tap: start muted instead.
@@ -1292,25 +1418,125 @@
                         v.play().then(() => { this.reelPaused = false; }).catch(() => { this.reelPaused = true; });
                     });
                 });
+                if (this.commentsOpen) this.loadComments();
             },
             reelScrolled() {
                 if (this.reel === null) return;
                 const track = this.$refs.reelTrack;
                 const i = Math.round(track.scrollTop / track.clientHeight);
-                if (i !== this.reel) { this.reel = i; this.playReel(i); }
+                if (i !== this.reel && this.work[i]) {
+                    this.reel = i; this.activate(i);
+                    history.replaceState(null, '', `${location.pathname}${location.search}#trabajo-${this.work[i].id}`);
+                }
             },
             stepReel(d) {
-                const total = this.reelVideos().length, i = Math.min(total - 1, Math.max(0, this.reel + d));
+                const i = Math.min(this.work.length - 1, Math.max(0, this.reel + d));
                 this.$refs.reelTrack.scrollTo({ top: i * this.$refs.reelTrack.clientHeight, behavior: 'smooth' });
             },
-            toggleReel(e) {
-                const v = e.currentTarget.parentElement.querySelector('video');
-                if (v.paused) { v.play(); this.reelPaused = false; } else { v.pause(); this.reelPaused = true; }
+            // One tap pauses the video; two quick taps give a like (with the heart), like on TikTok.
+            tapWork(i) {
+                const now = Date.now();
+                if (now - (this._lastTap || 0) < 300) { clearTimeout(this._tapTimer); this._lastTap = 0; this.likeWork(i, true); return; }
+                this._lastTap = now;
+                this._tapTimer = setTimeout(() => {
+                    const v = this.slides()[i]?.querySelector('video');
+                    if (!v) return;
+                    if (v.paused) { v.play(); this.reelPaused = false; } else { v.pause(); this.reelPaused = true; }
+                }, 300);
             },
-            syncReelSound() { this.reelVideos().forEach(v => { v.muted = this.reelMuted; }); },
+            syncReelSound() { this.slides().forEach(el => { const v = el.querySelector('video'); if (v) v.muted = this.reelMuted; }); },
             reelTime(e) {
                 const v = e.target, bar = v.parentElement.querySelector('.reel-bar i');
                 if (bar && v.duration) bar.style.width = `${(v.currentTime / v.duration) * 100}%`;
+            },
+            async likeWork(i, doubleTap = false) {
+                const w = this.work[i];
+                if (!w) return;
+                if (!this.customer) { this.workLogin = true; return; }
+                if (doubleTap) {
+                    this.burst = null; this.$nextTick(() => { this.burst = i; });
+                    clearTimeout(this._burstT); this._burstT = setTimeout(() => { this.burst = null; }, 800);
+                    if (w.liked) return;
+                }
+                if (w.busy) return;
+                const undo = () => { w.liked = !w.liked; w.likes = Math.max(0, w.likes + (w.liked ? 1 : -1)); };
+                w.busy = true; undo();
+                try {
+                    const { res, data } = await this.post(`${urls.work}/${w.id}/me-gusta`);
+                    if (res.ok) { w.liked = data.liked; w.likes = data.likes; return; }
+                    undo();
+                    if (res.status === 401) { this.customer = null; this.workLogin = true; return; }
+                    this.toast(data.message || 'No pudimos guardar tu me gusta. Intenta de nuevo.');
+                } catch (e) { undo(); this.toast('Sin conexión. Revisa tu internet.'); }
+                finally { w.busy = false; }
+            },
+            openComments() { this.commentsOpen = true; this.commentError = ''; this.loadComments(); },
+            async loadComments() {
+                const w = this.work[this.reel];
+                if (!w) return;
+                this.commentsLoading = true; this.commentList = []; this.commentError = '';
+                try {
+                    const data = await getJson(`${urls.work}/${w.id}/comentarios`);
+                    if (this.work[this.reel]?.id !== w.id) return;
+                    this.commentList = data.comments; w.comments = data.count;
+                } catch (e) { this.commentError = 'No pudimos cargar los comentarios. Intenta de nuevo.'; }
+                finally { this.commentsLoading = false; }
+            },
+            async sendComment() {
+                const w = this.work[this.reel], text = this.commentText.trim();
+                if (!w || !text || this.saving) return;
+                this.saving = true; this.commentError = '';
+                try {
+                    const { res, data } = await this.post(`${urls.work}/${w.id}/comentarios`, { comentario: text });
+                    if (res.ok) { this.commentList.unshift(data.comment); w.comments = data.count; this.commentText = ''; return; }
+                    if (res.status === 401) { this.customer = null; return; }
+                    this.commentError = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'No pudimos publicar tu comentario. Intenta de nuevo.');
+                } catch (e) { this.commentError = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; }
+                finally { this.saving = false; }
+            },
+            async deleteComment(c) {
+                const w = this.work[this.reel];
+                if (!w || !confirm('¿Eliminar tu comentario?')) return;
+                try {
+                    const res = await fetch(`${urls.work}/${w.id}/comentarios/${c.id}`, { method: 'DELETE', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf() } });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) { this.commentList = this.commentList.filter(x => x.id !== c.id); w.comments = data.count; }
+                    else this.commentError = data.message || 'No pudimos eliminar tu comentario.';
+                } catch (e) { this.commentError = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; }
+            },
+            // Sign in with Google and come back to the same photo or video, with the like or the comments open.
+            loginForWork(action) {
+                sessionStorage.setItem(PENDING_WORK, JSON.stringify({ id: this.work[this.reel]?.id, action }));
+                window.location.href = urls.google;
+            },
+            resumeWork() {
+                let p = null;
+                try { p = JSON.parse(sessionStorage.getItem(PENDING_WORK) || 'null'); } catch (e) {}
+                if (p) sessionStorage.removeItem(PENDING_WORK);
+                const linked = location.hash.match(/^#trabajo-(\d+)$/);
+                const id = p && this.customer ? p.id : (linked ? Number(linked[1]) : null);
+                const i = this.work.findIndex(w => w.id === id);
+                if (i < 0) return;
+                if (new URLSearchParams(location.search).has('tribio_pass_login')) history.replaceState(null, '', location.pathname + location.hash);
+                this.openWork(i);
+                if (p && this.customer) {
+                    if (p.action === 'like' && !this.work[i].liked) this.likeWork(i);
+                    if (p.action === 'comment') this.openComments();
+                }
+            },
+            async shareWork(i) {
+                const w = this.work[i];
+                const url = `${location.origin}${location.pathname}#trabajo-${w.id}`;
+                const title = w.service ? `${w.service.name} · ${storeName}` : storeName;
+                if (navigator.share) { try { await navigator.share({ title, url }); } catch (e) {} return; }
+                try { await navigator.clipboard.writeText(url); this.toast('Enlace copiado'); } catch (e) { this.toast(url); }
+            },
+            toast(message) { this.workToast = message; clearTimeout(this._toastT); this._toastT = setTimeout(() => { this.workToast = ''; }, 2200); },
+            // "Reservar este corte": the booking opens with that service chosen, on the day-and-time step.
+            bookWork(i) {
+                const s = this.work[i]?.service;
+                this.closeWork();
+                this.book(s && this.services.some(x => x.id === s.id) ? s.id : null);
             },
             service() { return this.services.find(s => s.id === this.sel); },
             priceOf(s) { if (!s) return 0; return (this.usePromo && s.id === promo.service) ? promo.price : s.price; },
