@@ -4,4 +4,5 @@
     'club'   => 'Club Majestic',
     'logo'   => asset('clientes/majestic-barber/logo.png'),
     'accent' => '#2b6fa8',
+    'theme'  => 'majestic',
 ]])
