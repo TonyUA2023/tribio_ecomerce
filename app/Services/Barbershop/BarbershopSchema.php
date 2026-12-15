@@ -77,4 +77,27 @@ class BarbershopSchema
 
         return $ready;
     }
+
+    /** Payment screenshot (2026_12_16_120000): until it runs the customer only sends the operation number. */
+    public static function proofReady(): bool
+    {
+        static $ready = null;
+        if ($ready === true || Cache::get(self::CACHE_KEY . '.proof') === true) {
+            return $ready = true;
+        }
+
+        try {
+            $ready = Schema::hasColumn('appointments', 'deposit_proof_path');
+        } catch (\Throwable $e) {
+            report($e);
+
+            return false;
+        }
+
+        if ($ready) {
+            Cache::put(self::CACHE_KEY . '.proof', true, now()->addDay());
+        }
+
+        return $ready;
+    }
 }

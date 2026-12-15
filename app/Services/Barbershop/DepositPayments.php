@@ -318,4 +318,28 @@ class DepositPayments
                 'cancel_reason' => self::RELEASED_REASON, 'updated_at' => now(),
             ]);
     }
+
+    /**
+     * Keeps the customer's screenshot of the payment next to the operation number, on the private
+     * disk (it shows their name and phone): the barbershop opens it through proofUrl().
+     */
+    public function attachProof(Appointment $appointment, \Illuminate\Http\UploadedFile $file): void
+    {
+        $path = \App\Services\Media\ImageOptimizer::store($file, "barberia/comprobantes/{$appointment->store_id}", 'local', 1600);
+        $previous = $appointment->deposit_proof_path;
+        $appointment->forceFill(['deposit_proof_path' => $path])->save();
+        if ($previous && $previous !== $path) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($previous);
+        }
+    }
+
+    /** Short-lived link to the payment screenshot, for the barbershop (panel and app). */
+    public static function proofUrl(Appointment $appointment): ?string
+    {
+        if (!BarbershopSchema::proofReady() || !$appointment->deposit_proof_path) {
+            return null;
+        }
+
+        return \Illuminate\Support\Facades\URL::temporarySignedRoute('barbershop.deposit-proof', now()->addMinutes(30), ['cita' => $appointment->id]);
+    }
 }

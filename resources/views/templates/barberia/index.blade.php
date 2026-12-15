@@ -585,6 +585,18 @@
         .pay-body .num button { border: 0; background: rgba(var(--glow),.15); color: var(--blue-2); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
         .pay-body img { display: block; width: 180px; height: 180px; object-fit: contain; margin: 0 auto 12px; border-radius: 12px; background: #fff; padding: 8px; }
         .pay-body .field { margin: 0 0 4px; }
+        .proof { margin: 12px 0 4px; }
+        .proof-pick { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--line); background: var(--bg-2); cursor: pointer; transition: border-color .15s; }
+        .proof-pick:hover { border-color: var(--blue-2); }
+        .proof-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .proof-pick:focus-within { outline: 2px solid var(--blue-2); outline-offset: 2px; }
+        .proof-pick svg { flex: none; width: 24px; height: 24px; color: var(--blue-2); }
+        .proof-pick b, .proof-chip b { display: block; font-size: 14px; color: var(--text); }
+        .proof-pick small, .proof-chip small { display: block; font-size: 12px; color: var(--muted); }
+        .proof-chip { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); }
+        .proof-chip img { width: 40px; height: 54px; object-fit: cover; border-radius: 6px; margin: 0; padding: 0; background: #fff; }
+        .proof-chip span { flex: 1; min-width: 0; }
+        .proof-chip button { width: 34px; height: 34px; border-radius: 50%; color: var(--muted); background: rgba(255,255,255,.05); }
         .note-ok { border-radius: 14px; padding: 14px 16px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.3); font-size: 14px; color: var(--silver); margin-bottom: 12px; }
         .note-warn { border-radius: 14px; padding: 14px 16px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.35); font-size: 14px; color: var(--silver); margin-bottom: 12px; }
         .pass { border-radius: 14px; padding: 16px; margin-bottom: 16px; background: rgba(var(--glow),.08); border: 1px solid rgba(var(--glow),.3); }
@@ -725,7 +737,7 @@
         }
 
         /* Equipo */
-        .barber, .member, .opt, .day, .slot, .summary, .pay-opt, .note-ok, .note-warn, .pass, .who, .review-ask, .card-club, .club, .work-grid, .empty, .pay-body .num, .field input, .countdown div { border-radius: 4px; }
+        .barber, .member, .opt, .day, .slot, .summary, .pay-opt, .proof-pick, .proof-chip, .note-ok, .note-warn, .pass, .who, .review-ask, .card-club, .club, .work-grid, .empty, .pay-body .num, .field input, .countdown div { border-radius: 4px; }
         .phone span { border-radius: 4px 0 0 4px; } .phone input { border-radius: 0 4px 4px 0; }
         .member { background: var(--card); }
         .member img.av { filter: grayscale(1); transition: filter .3s ease; }
@@ -1445,6 +1457,19 @@
                                         <label :for="'op-' + m.method">N.º de operación</label>
                                         <input :id="'op-' + m.method" type="text" inputmode="numeric" maxlength="40" x-model.trim="operation" autocomplete="off">
                                     </div>
+                                    {{-- Opcional: la captura ayuda a la barbería a ubicar el pago más rápido. --}}
+                                    <div class="proof">
+                                        <label class="proof-pick" x-show="!proof">
+                                            <input type="file" accept="image/*" @change="pickProof($event)">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/></svg>
+                                            <span><b>Adjuntar captura del pago</b><small>Opcional · ayuda a confirmar tu pago más rápido</small></span>
+                                        </label>
+                                        <div class="proof-chip" x-show="proof" x-cloak>
+                                            <img :src="proofPreview" alt="Captura adjunta">
+                                            <span><b>Captura adjunta</b><small x-text="proofLabel"></small></span>
+                                            <button type="button" @click="clearProof()" aria-label="Quitar captura">✕</button>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </template>
@@ -1515,7 +1540,7 @@
             customer: @json($customer),
             name: '', phone: '', acceptPrivacy: false, acceptWa: false, acceptPromos: false,
             saving: false, error: '', loading: false, slotList: [], dayCounts: {}, dayTimes: {}, daysOf: null, daysAt: 0, daysReq: null, booked: null,
-            payment: { mercadopago: false, manual: [] }, payWith: null, operation: '', payState: null, holdLeft: '', copied: false, now: Date.now(),
+            payment: { mercadopago: false, manual: [] }, payWith: null, operation: '', proof: null, proofPreview: '', proofLabel: '', payState: null, holdLeft: '', copied: false, now: Date.now(),
             services, promo, days: [], left: { d: null, h: null, m: null },
             club: @json($club), clubError: '', stars: 0, comment: '', reviewDone: false, reviewError: '',
 
@@ -1896,7 +1921,7 @@
                 this.payWith = this.payment.mercadopago ? 'mp' : (this.payment.manual[0]?.method || null);
                 // This slot is no longer free: the next look at the times must come from the server, not the minute-long cache.
                 this.daysOf = null;
-                this.operation = ''; this.error = ''; this.step = 4; this.open = true; this.clock();
+                this.operation = ''; this.clearProof(); this.error = ''; this.step = 4; this.open = true; this.clock();
             },
             clock() {
                 this.now = Date.now();
@@ -1908,7 +1933,10 @@
                 this.holdLeft = `${Math.floor(s / 60)}:${pad(s % 60)} min`;
             },
             async post(url, body = {}) {
-                const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() }, body: JSON.stringify(body) });
+                const form = body instanceof FormData;
+                const headers = { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf() };
+                if (!form) headers['Content-Type'] = 'application/json';
+                const res = await fetch(url, { method: 'POST', headers, body: form ? body : JSON.stringify(body) });
                 return { res, data: await res.json().catch(() => ({})) };
             },
             async payOnline() {
@@ -1925,11 +1953,38 @@
                 if (this.saving || this.operation.length < 4) return;
                 this.saving = true; this.error = '';
                 try {
-                    const { res, data } = await this.post(`${urls.store}/${this.booked.id}/pago-manual`, { metodo: this.payWith, operacion: this.operation });
+                    const body = new FormData();
+                    body.append('metodo', this.payWith); body.append('operacion', this.operation);
+                    if (this.proof) body.append('captura', this.proof, this.proof.name || 'captura.jpg');
+                    const { res, data } = await this.post(`${urls.store}/${this.booked.id}/pago-manual`, body);
                     if (res.ok) { this.booked = data.appointment; return; }
                     this.error = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'No pudimos enviar tu aviso. Intenta de nuevo.');
                 } catch (e) { this.error = 'Sin conexión. Revisa tu internet e intenta de nuevo.'; }
                 finally { this.saving = false; }
+            },
+            // Captura opcional del Yape/Plin: se achica en el celular antes de subirla (menos datos, sin metadatos).
+            async pickProof(e) {
+                const file = e.target.files?.[0]; e.target.value = '';
+                if (!file) return;
+                if (!file.type.startsWith('image/')) { this.error = 'La captura debe ser una imagen.'; return; }
+                this.error = '';
+                let out = file;
+                try {
+                    const bmp = await createImageBitmap(file);
+                    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+                    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+                    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+                    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .82));
+                    if (blob && blob.size < file.size) out = new File([blob], 'captura.jpg', { type: 'image/jpeg' });
+                } catch (_) { /* formato que el navegador no lee (p. ej. HEIC): se sube tal cual */ }
+                if (out.size > 8 * 1024 * 1024) { this.error = 'La captura pesa más de 8 MB. Prueba con otra.'; return; }
+                this.clearProof();
+                this.proof = out; this.proofPreview = URL.createObjectURL(out);
+                this.proofLabel = out.size > 1048576 ? (out.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(out.size / 1024)) + ' KB';
+            },
+            clearProof() {
+                if (this.proofPreview) URL.revokeObjectURL(this.proofPreview);
+                this.proof = null; this.proofPreview = ''; this.proofLabel = '';
             },
             // ── Club y reseñas ──
             shownStamps() { return this.club.status === 'active' || !live ? this.club.stamps : 0; },
