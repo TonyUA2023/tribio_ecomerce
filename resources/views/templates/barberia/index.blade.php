@@ -114,6 +114,9 @@
         ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0b0b0b"/><circle cx="32" cy="32" r="27" fill="none" stroke="#fff" stroke-width=".7"/><text x="32" y="43" font-family="Georgia,serif" font-style="italic" font-size="30" fill="#fff" text-anchor="middle">' . e($initial) . '</text></svg>'
         : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="' . $brand['accent'] . '"/><text x="32" y="44" font-family="Arial,sans-serif" font-size="34" font-weight="700" fill="#fff" text-anchor="middle">' . e($initial) . '</text></svg>'));
     $cover       = $store->cover_path ? $store->cover_url : null;
+    // Portada con slides: las fotos marcadas «Usar en portada» en Galería (en su orden), hasta 6.
+    $slides      = $store->galleryItems()->where('is_active', true)->where('type', 'hero')->orderBy('sort_order')->orderBy('id')->limit(6)->get()
+        ->reject(fn ($item) => $item->isVideo())->values();
     $waDigits    = preg_replace('/[^0-9]/', '', $store->whatsapp_phone ?? '');
     $waBase      = $waDigits ? "https://wa.me/{$waDigits}" : null;
     $address     = trim(collect([$store->address, $store->city])->filter()->implode(', '));
@@ -279,6 +282,68 @@
             .hero h1 .slab { margin-top: 2px; }
             .hero .tagline { font-size: 16px; margin: 10px 0 0; }
             .chips { margin-top: 14px; }
+        }
+
+        /* ═══ Portada con slides: fotos de fondo a todo lo ancho que se funden con un zoom lento,
+           barras de progreso, contador «01 / 03», flechas de vidrio y entrada escalonada del texto ═══ */
+        .hero.has-slides { min-height: min(92vh, 880px); display: grid; align-content: center; padding: 120px 0 170px; }
+        .hero.has-slides .hero-grid { grid-template-columns: minmax(0, 720px); }
+        .hero.has-slides .hero-art { display: none; }
+        .hero.has-slides::after { display: none; }
+        .hero.has-slides::before { background:
+            linear-gradient(90deg, rgba(var(--bg-rgb),.95) 0%, rgba(var(--bg-rgb),.8) 38%, rgba(var(--bg-rgb),.35) 72%, rgba(var(--bg-rgb),.15) 100%),
+            linear-gradient(180deg, rgba(var(--bg-rgb),.6) 0%, transparent 24%, transparent 64%, rgb(var(--bg-rgb)) 100%); }
+        .hero.has-slides .intro { color: var(--text); opacity: .8; }
+        .hero.has-slides .chip { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.16); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+        .hero.has-slides .hero-grid > div > * { animation: hero-rise .9s cubic-bezier(.2,.7,.2,1) both; }
+        .hero.has-slides .hero-grid > div > :nth-child(2) { animation-delay: .08s; }
+        .hero.has-slides .hero-grid > div > :nth-child(3) { animation-delay: .18s; }
+        .hero.has-slides .hero-grid > div > :nth-child(4) { animation-delay: .26s; }
+        .hero.has-slides .hero-grid > div > :nth-child(n+5) { animation-delay: .34s; }
+        @keyframes hero-rise { from { opacity: 0; transform: translateY(26px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+        .hero-slides { position: absolute; inset: 0; z-index: -3; overflow: hidden; background: rgb(var(--bg-rgb)); }
+        .hero-slide { position: absolute; inset: 0; opacity: 0; transition: opacity 1.6s cubic-bezier(.4,0,.2,1); }
+        .hero-slide.on { opacity: 1; }
+        .hero-slide img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.12) translateX(1.5%); transition: transform 8s cubic-bezier(.2,.6,.3,1); }
+        .hero-slide.on img { transform: scale(1.02) translateX(0); }
+        /* Navegación: contador + barras + flechas, alineadas con el contenido. */
+        .hero-nav { position: absolute; z-index: 1; left: 0; right: 0; bottom: 44px; display: flex; align-items: center; gap: 22px; }
+        .hero.has-promo .hero-nav { bottom: 96px; }
+        .hero-count { display: inline-flex; align-items: center; gap: 10px; font: 600 12px/1 var(--f-alt, inherit); letter-spacing: .2em; color: rgba(255,255,255,.55); font-variant-numeric: tabular-nums; }
+        .hero-count b { color: #fff; font-weight: 700; }
+        .hero-count i { width: 26px; height: 1px; background: rgba(255,255,255,.35); }
+        .hero-bars { display: flex; gap: 6px; flex: 0 1 260px; }
+        .hero-bars button { flex: 1; height: 30px; display: flex; align-items: center; border: 0; background: none; cursor: pointer; padding: 0; }
+        .hero-bars i { position: relative; display: block; width: 100%; height: 2px; border-radius: 2px; background: rgba(255,255,255,.22); overflow: hidden; }
+        .hero-bars i::after { content: ""; position: absolute; inset: 0; background: #fff; transform: scaleX(0); transform-origin: left; }
+        .hero-bars button.done i::after { transform: scaleX(1); }
+        .hero-bars button.on i::after { animation: hero-fill var(--slide-ms, 6000ms) linear forwards; }
+        .hero.is-paused .hero-bars button.on i::after { animation: none; transform: scaleX(1); }
+        @keyframes hero-fill { to { transform: scaleX(1); } }
+        .hero-bars button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 2px; }
+        .hero-arrows { margin-left: auto; display: flex; gap: 10px; }
+        .hero-arrows button { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; color: #fff; cursor: pointer;
+            background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.2); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transition: background .25s ease, transform .25s ease; }
+        .hero-arrows button:hover { background: rgba(255,255,255,.16); transform: translateY(-2px); }
+        .hero-arrows button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+        @media (max-width: 900px) {
+            .hero.has-slides { min-height: 76vh; min-height: 76svh; padding: 96px 0 150px; align-content: end; }
+            .hero.has-slides .hero-grid { grid-template-columns: 1fr; }
+            .hero.has-slides::before { background: linear-gradient(180deg, rgba(var(--bg-rgb),.3) 0%, rgba(var(--bg-rgb),.4) 38%, rgba(var(--bg-rgb),.88) 76%, rgb(var(--bg-rgb)) 100%); }
+            .hero.has-slides.has-promo { padding-bottom: 190px; }
+            .hero-nav { justify-content: center; }
+            .hero-arrows { display: none; }
+        }
+        @media (max-width: 640px) {
+            .hero.has-slides { min-height: 66vh; min-height: 66svh; padding: 76px 0 120px; }
+            .hero.has-slides.has-promo { padding-bottom: 150px; }
+            .hero-nav { bottom: 30px; gap: 16px; }
+            .hero.has-promo .hero-nav { bottom: 80px; }
+            .hero-bars { flex-basis: 150px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .hero-slide, .hero-slide img { transition: none; } .hero-slide img { transform: none; }
+            .hero.has-slides .hero-grid > div > * { animation: none; }
         }
 
         /* Promo banner (bajo la portada) */
@@ -667,6 +732,11 @@
         .hero::before { background: radial-gradient(800px 520px at 82% 20%, rgba(255,255,255,.07), transparent 62%), radial-gradient(600px 400px at 0% 100%, rgba(var(--accent-rgb),.10), transparent 60%), #0b0b0b; }
         .hero::after { opacity: .035; }
         .hero.has-cover::before { background: linear-gradient(90deg, rgba(11,11,11,.97) 0%, rgba(11,11,11,.82) 48%, rgba(11,11,11,.5) 100%), var(--cover) center/cover no-repeat; filter: grayscale(1) contrast(1.05); }
+        .hero.has-slides::before { background:
+            linear-gradient(90deg, rgba(11,11,11,.95) 0%, rgba(11,11,11,.74) 44%, rgba(11,11,11,.2) 100%),
+            linear-gradient(180deg, rgba(11,11,11,.5) 0%, transparent 22%, transparent 70%, #0b0b0b 100%); }
+        .hero-slide img { filter: grayscale(1) contrast(1.08); }
+        @media (max-width: 900px) { .hero.has-slides::before { background: linear-gradient(180deg, rgba(11,11,11,.3) 0%, rgba(11,11,11,.45) 40%, rgba(11,11,11,.9) 78%, #0b0b0b 100%); } }
         .hero h1 { font-size: clamp(64px, 8.6vw, 124px); font-weight: 400; }
         .hero h1 .metal { font-style: normal; }
         .hero h1 .slab { display: flex; align-items: center; gap: 16px; font-family: var(--f-alt); font-size: max(13px, .15em); font-weight: 600; letter-spacing: .5em; text-transform: uppercase; margin-top: 18px; color: var(--silver); }
@@ -841,7 +911,28 @@
 </header>
 
 {{-- ═══ Portada ═══ --}}
-<section id="inicio" class="hero {{ $cover ? 'has-cover' : '' }}" @if($cover) style="--cover:url('{{ $cover }}')" @endif>
+<section id="inicio" class="hero {{ $slides->isNotEmpty() ? 'has-slides' : ($cover ? 'has-cover' : '') }} {{ $promoActive ? 'has-promo' : '' }}" @if($cover && $slides->isEmpty()) style="--cover:url('{{ $cover }}')" @endif>
+    @if($slides->isNotEmpty())
+        <div class="hero-slides" aria-hidden="true">
+            @foreach($slides as $i => $slide)
+                <div class="hero-slide {{ $i === 0 ? 'on' : '' }}"><img src="{{ $slide->image_url }}" alt="" decoding="async" @if($i === 0) fetchpriority="high" @else loading="lazy" @endif></div>
+            @endforeach
+        </div>
+        @if($slides->count() > 1)
+            <div class="hero-nav wrap">
+                <span class="hero-count" aria-hidden="true"><b data-current>01</b><i></i>{{ str_pad($slides->count(), 2, '0', STR_PAD_LEFT) }}</span>
+                <div class="hero-bars" role="group" aria-label="Fotos de la portada">
+                    @foreach($slides as $i => $slide)
+                        <button type="button" class="{{ $i === 0 ? 'on' : '' }}" data-slide="{{ $i }}" aria-label="Ver foto {{ $i + 1 }} de {{ $slides->count() }}" @if($i === 0) aria-current="true" @endif><i></i></button>
+                    @endforeach
+                </div>
+                <div class="hero-arrows">
+                    <button type="button" data-step="-1" aria-label="Foto anterior"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M15 5l-7 7 7 7"/></svg></button>
+                    <button type="button" data-step="1" aria-label="Foto siguiente"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 5l7 7-7 7"/></svg></button>
+                </div>
+            </div>
+        @endif
+    @endif
     <div class="wrap hero-grid">
         <div>
             <span class="kicker"><svg><use href="#i-crown"/></svg> Barbería{{ $store->city ? ' · ' . $store->city : '' }}</span>
@@ -879,6 +970,50 @@
         </div>
     </div>
 </section>
+
+@if($slides->count() > 1)
+<script>
+// Portada: las fotos se funden cada 6 s (la barra de la foto actual se va llenando); barras, flechas y
+// deslizar el dedo eligen otra. Quieta si la persona pidió menos movimiento o la pestaña no se ve.
+(() => {
+    const hero = document.getElementById('inicio');
+    const slides = hero.querySelectorAll('.hero-slide');
+    const bars = hero.querySelectorAll('.hero-bars button');
+    const count = hero.querySelector('[data-current]');
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const DELAY = 6000;
+    let current = 0, timer = null;
+    hero.style.setProperty('--slide-ms', DELAY + 'ms');
+    const show = (n) => {
+        current = (n + slides.length) % slides.length;
+        slides.forEach((el, i) => el.classList.toggle('on', i === current));
+        bars.forEach((el, i) => {
+            el.classList.remove('on'); void el.offsetWidth;   // restarts the fill
+            el.classList.toggle('on', i === current);
+            el.classList.toggle('done', i < current);
+            i === current ? el.setAttribute('aria-current', 'true') : el.removeAttribute('aria-current');
+        });
+        count.textContent = String(current + 1).padStart(2, '0');
+    };
+    const play = () => {
+        clearInterval(timer);
+        hero.classList.toggle('is-paused', still || document.hidden);
+        if (!still && !document.hidden) timer = setInterval(() => show(current + 1), DELAY);
+    };
+    bars.forEach((el, i) => el.addEventListener('click', () => { show(i); play(); }));
+    hero.querySelectorAll('[data-step]').forEach((el) => el.addEventListener('click', () => { show(current + Number(el.dataset.step)); play(); }));
+    let x0 = null;
+    hero.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    hero.addEventListener('touchend', (e) => {
+        if (x0 === null) return;
+        const dx = e.changedTouches[0].clientX - x0; x0 = null;
+        if (Math.abs(dx) > 50) { show(current + (dx < 0 ? 1 : -1)); play(); }
+    }, { passive: true });
+    document.addEventListener('visibilitychange', play);
+    show(0); play();
+})();
+</script>
+@endif
 
 {{-- ═══ Banner de promoción (justo debajo de la portada) ═══ --}}
 @if($promoActive)

@@ -176,7 +176,7 @@ class GalleryController extends Controller
         $item->update(['type' => $isNowHero ? 'hero' : 'photo']);
 
         return back()->with('success', $isNowHero
-            ? 'Imagen agregada al carrusel principal (Hero).'
-            : 'Imagen quitada del carrusel principal (Hero).');
+            ? 'Foto agregada a la portada: se muestra como slide de fondo.'
+            : 'Foto quitada de la portada.');
     }
 }
