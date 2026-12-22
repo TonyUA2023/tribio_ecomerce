@@ -69,7 +69,7 @@ class BarbershopNoticesDoctorTest extends TestCase
             ->expectsOutputToContain("#{$reported->id}")
             ->expectsOutputToContain('El cliente avisó su pago (operación 00123456)')
             ->expectsOutputToContain("#{$waiting->id}")
-            ->expectsOutputToContain('Esperando el anticipo')
+            ->expectsOutputToContain('Falta que pague el anticipo')
             ->assertSuccessful();
     }
 
@@ -134,5 +134,48 @@ class BarbershopNoticesDoctorTest extends TestCase
         $new->forceFill(['status' => Appointment::CONFIRMED])->saveQuietly();
 
         $this->assertTrue(app(\App\Services\Barbershop\LinkedWhatsapp::class)->deliver($new->id, \App\Services\Barbershop\LinkedWhatsapp::CONFIRMED));
+    }
+
+    public function test_the_customer_gets_their_appointment_on_whatsapp_while_the_deposit_is_pending(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        $client = \Mockery::mock(\App\Services\Barbershop\EvolutionClient::class);
+        $client->shouldReceive('configured')->andReturn(true);
+        $this->app->instance(\App\Services\Barbershop\EvolutionClient::class, $client);
+        $this->store->barberWhatsappLink()->create(['instance' => 'majestic', 'status' => \App\Models\BarberWhatsappLink::OPEN]);
+
+        $appointment = app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-15', '11:00', $this->customer(true));
+        $this->assertSame(Appointment::PENDING_PAYMENT, $appointment->status);
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendLinkedWhatsapp::class,
+            fn ($job) => $job->appointmentId === $appointment->id && $job->kind === \App\Services\Barbershop\LinkedWhatsapp::BOOKED);
+
+        // The message: date, time and what is left to pay.
+        $text = app(\App\Services\Barbershop\LinkedWhatsapp::class)->compose($appointment->fresh(['contact', 'store']), \App\Services\Barbershop\LinkedWhatsapp::BOOKED);
+        $this->assertStringContainsString('S/ 10', $text);
+        $this->assertStringContainsString('Majestic Barber', $text);
+        $this->assertStringContainsString('11:00 am', $text);
+
+        // Sent from the queue while it is still pending.
+        $client->shouldReceive('sendText')->once()->withArgs(fn ($instance, $number) => $number === '51987654321')->andReturn([]);
+        $this->assertTrue(app(\App\Services\Barbershop\LinkedWhatsapp::class)->deliver($appointment->id, \App\Services\Barbershop\LinkedWhatsapp::BOOKED));
+
+        // Once the deposit is paid, the confirmation follows.
+        app(DepositPayments::class)->markPaid($appointment->fresh(), 'manual_yape');
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendLinkedWhatsapp::class,
+            fn ($job) => $job->appointmentId === $appointment->id && $job->kind === \App\Services\Barbershop\LinkedWhatsapp::CONFIRMED);
+        // A stale booking notice for an already paid appointment is not sent.
+        $this->assertFalse(app(\App\Services\Barbershop\LinkedWhatsapp::class)->deliver($appointment->id, \App\Services\Barbershop\LinkedWhatsapp::BOOKED));
+    }
+
+    public function test_no_consent_no_booking_notice(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        $client = \Mockery::mock(\App\Services\Barbershop\EvolutionClient::class);
+        $client->shouldReceive('configured')->andReturn(true);
+        $this->app->instance(\App\Services\Barbershop\EvolutionClient::class, $client);
+        $this->store->barberWhatsappLink()->create(['instance' => 'majestic', 'status' => \App\Models\BarberWhatsappLink::OPEN]);
+
+        app(Booking::class)->bookOnline($this->store, $this->cut, '2026-12-15', '11:00', $this->customer(false));
+        \Illuminate\Support\Facades\Queue::assertNotPushed(\App\Jobs\SendLinkedWhatsapp::class);
     }
 }

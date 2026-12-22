@@ -62,13 +62,14 @@ class ScheduleController extends Controller
         $viaLink = (bool) $link?->isOpen();
         $reminder = \App\Services\Barbershop\AppointmentNotifier::reminderMinutes($store);
         $when = [
-            \App\Services\Barbershop\AppointmentNotifier::CONFIRMED => 'Apenas la cita queda confirmada.',
+            \App\Services\Barbershop\AppointmentNotifier::BOOKED    => 'Apenas el cliente reserva, aunque falte el anticipo: le llega su cita y cuánto pagar.',
+            \App\Services\Barbershop\AppointmentNotifier::CONFIRMED => 'Apenas la cita queda confirmada (si hubo anticipo, cuando lo confirmas).',
             \App\Services\Barbershop\AppointmentNotifier::REMINDER  => $reminder > 0
                 ? 'Uno solo: ' . mb_strtolower(\App\Services\Barbershop\AppointmentNotifier::REMINDER_OPTIONS[$reminder]) . ' de la cita.'
                 : 'Apagado: no se envía recordatorio.',
             \App\Services\Barbershop\AppointmentNotifier::COME_BACK => 'Cuando pasan los días de "volver en" del servicio, si no reservó de nuevo. Solo a quien aceptó promociones.',
         ];
-        $byLink = [\App\Services\Barbershop\AppointmentNotifier::CONFIRMED, \App\Services\Barbershop\AppointmentNotifier::REMINDER];
+        $byLink = [\App\Services\Barbershop\AppointmentNotifier::BOOKED, \App\Services\Barbershop\AppointmentNotifier::CONFIRMED, \App\Services\Barbershop\AppointmentNotifier::REMINDER];
 
         return [
             'connected' => (bool) $connection?->isConnected(),
