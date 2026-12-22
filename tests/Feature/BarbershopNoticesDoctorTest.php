@@ -149,9 +149,10 @@ class BarbershopNoticesDoctorTest extends TestCase
         \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendLinkedWhatsapp::class,
             fn ($job) => $job->appointmentId === $appointment->id && $job->kind === \App\Services\Barbershop\LinkedWhatsapp::BOOKED);
 
-        // The message: date, time and what is left to pay.
+        // The message: date and time, no payment talk.
         $text = app(\App\Services\Barbershop\LinkedWhatsapp::class)->compose($appointment->fresh(['contact', 'store']), \App\Services\Barbershop\LinkedWhatsapp::BOOKED);
-        $this->assertStringContainsString('S/ 10', $text);
+        $this->assertStringContainsString('Tu turno queda separado. Cualquier cambio te lo informaremos por aquí.', $text);
+        $this->assertStringNotContainsString('anticipo', $text);
         $this->assertStringContainsString('Majestic Barber', $text);
         $this->assertStringContainsString('11:00 am', $text);
 
