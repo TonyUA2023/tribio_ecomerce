@@ -609,6 +609,8 @@
         .who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 14px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.3); font-size: 14px; }
         .who svg { width: 18px; height: 18px; color: #34d399; flex: none; }
         .who > span { flex: 1; min-width: 0; }
+        .who-edit { margin: 8px 2px 0; font-size: 12.5px; opacity: .75; }
+        .who-edit a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
         .who > span span { white-space: nowrap; }
         .who button { margin-left: auto; color: var(--muted); font-size: 12px; text-decoration: underline; }
         .done { text-align: center; margin-bottom: 16px; color: var(--silver); font-size: 15px; }
@@ -1409,6 +1411,7 @@
                         <span>Reservando como <b x-text="customer?.name"></b> · <span x-text="prettyPhone(customer?.phone)"></span></span>
                         <button type="button" @click="logout()">¿No eres tú?</button>
                     </div>
+                    <p class="who-edit">¿Cambiaste de número? <a href="{{ route('tribio-pass.account') }}" target="_blank" rel="noopener">Actualízalo en Mis datos</a></p>
                     {{-- Quien no aceptó avisos al crear su Tribio Pass puede aceptarlos aquí (sin marcar por defecto). --}}
                     <label class="check" x-show="!customer?.whatsapp"><input type="checkbox" x-model="acceptWa">
                         <span>Avísame por WhatsApp: la confirmación de mi cita y un recordatorio. Puedo darme de baja cuando quiera en mi Tribio Pass.</span>

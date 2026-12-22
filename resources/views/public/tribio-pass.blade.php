@@ -141,15 +141,18 @@
         {{-- ══════════ AUTHENTICATED STATE ══════════ --}}
         <template x-if="!checking && authenticated">
             <div>
-                <div class="flex items-center justify-between mb-8 bg-white rounded-2xl border border-slate-100 p-4 sm:p-5">
-                    <div class="flex items-center gap-3">
-                        <div class="w-11 h-11 rounded-full bg-sky-100 text-sky-600 font-black flex items-center justify-center text-lg" x-text="(user.name || '?').charAt(0).toUpperCase()"></div>
-                        <div>
-                            <p class="text-slate-900 font-bold text-sm" x-text="user.name"></p>
-                            <p class="text-slate-400 text-xs" x-text="user.email"></p>
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-8 bg-white rounded-2xl border border-slate-100 p-4 sm:p-5">
+                    <div class="flex items-center gap-3 min-w-0 flex-1 basis-56">
+                        <div class="w-11 h-11 flex-shrink-0 rounded-full bg-sky-100 text-sky-600 font-black flex items-center justify-center text-lg" x-text="(user.name || '?').charAt(0).toUpperCase()"></div>
+                        <div class="min-w-0">
+                            <p class="text-slate-900 font-bold text-sm truncate" x-text="user.name"></p>
+                            <p class="text-slate-400 text-xs truncate" x-text="user.email"></p>
                         </div>
                     </div>
-                    <button type="button" @click="doLogout()" class="text-slate-400 hover:text-red-500 text-xs font-semibold transition-colors">Cerrar sesión</button>
+                    <div class="flex items-center justify-between gap-3 sm:gap-4 w-full sm:w-auto">
+                        <a href="{{ route('tribio-pass.account') }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-50 text-sky-700 hover:bg-sky-100 text-xs font-bold transition-colors">⚙️ Mis datos</a>
+                        <button type="button" @click="doLogout()" class="text-slate-400 hover:text-red-500 text-xs font-semibold transition-colors">Cerrar sesión</button>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">

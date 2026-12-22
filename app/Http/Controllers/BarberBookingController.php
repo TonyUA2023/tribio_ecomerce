@@ -84,6 +84,8 @@ class BarberBookingController extends Controller
         } catch (BookingException $e) {
             return response()->json(['message' => $e->getMessage(), 'code' => 'slot'], 422);
         }
+        // The barber hears about it at once, also while the deposit is pending.
+        app(\App\Services\Barbershop\OwnerAlerts::class)->send($appointment);
 
         return response()->json(['appointment' => $this->present($appointment), 'payment' => $this->deposits->options($store)], 201);
     }
@@ -135,6 +137,10 @@ class BarberBookingController extends Controller
 
         if ($request->hasFile('captura') && \App\Services\Barbershop\BarbershopSchema::proofReady()) {
             $this->deposits->attachProof($appointment, $request->file('captura'));
+        }
+        // Waiting for the barber's "Sí llegó": tell them, the customer's confirmation depends on it.
+        if ($appointment->status === \App\Models\Appointment::PENDING_PAYMENT && $appointment->deposit_reported_at) {
+            app(\App\Services\Barbershop\OwnerAlerts::class)->send($appointment, \App\Mail\AppointmentBookedStore::PAYMENT_REPORTED);
         }
 
         return response()->json(['appointment' => $this->present($appointment)]);
