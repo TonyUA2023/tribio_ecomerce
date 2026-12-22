@@ -19,17 +19,25 @@ use Illuminate\Support\Str;
 /**
  * Appointment notices from the barber's own WhatsApp (linked as a device with Evolution API).
  *
- * Only two notices, to customers who accepted them: the confirmation and one reminder (at the
+ * Only appointment notices, to customers who accepted them: the booking (when a deposit is still
+ * due), the confirmation and one reminder (at the
  * time the barbershop chose). Never promotions. Each message is worded a little differently, shows "escribiendo…"
  * first, goes out after a short random pause and there is an hourly cap per barbershop: they look
  * and pace like the barber writing. Tribio only sends: it never reads or stores the barber's chats.
  */
 class LinkedWhatsapp
 {
+    public const BOOKED = 'booked';
     public const CONFIRMED = 'confirmed';
     public const REMINDER = 'reminder';
 
     private const TEXTS = [
+        // Booked online, deposit still to pay: the customer has their appointment right away.
+        self::BOOKED => [
+            'Hola {nombre} 👋 Recibimos tu reserva en {tienda}: {servicio}, el {fecha} a las {hora}. Tu turno queda separado; para confirmarlo paga el anticipo de {anticipo}. Apenas lo recibamos te aviso por aquí.',
+            '¡Hola {nombre}! Ya tienes tu cita en {tienda} el {fecha} a las {hora} ({servicio}) 💈 Solo falta el anticipo de {anticipo} para dejarla confirmada; te escribo apenas llegue.',
+            '{nombre}, separamos tu turno en {tienda}: {servicio} · {fecha}, {hora}. Queda confirmado cuando pagues el anticipo de {anticipo}. Cualquier duda, respóndeme este mensaje.',
+        ],
         self::CONFIRMED => [
             'Hola {nombre} 👋 Tu cita en {tienda} quedó confirmada: {servicio}, el {fecha} a las {hora}. Si no puedes venir, avísame por aquí y libero tu turno.',
             '¡Listo, {nombre}! Te esperamos en {tienda} el {fecha} a las {hora} para tu {servicio}. Cualquier cambio, me escribes por aquí.',
@@ -44,6 +52,11 @@ class LinkedWhatsapp
 
     /** Booked with a promotion: the message says so, with the promo's name and price. */
     private const PROMO_TEXTS = [
+        self::BOOKED => [
+            'Hola {nombre} 👋 Recibimos tu reserva con la promo 🎉 «{promo}» en {tienda}: {servicio} a {precio}, el {fecha} a las {hora}. Tu turno queda separado; para confirmarlo paga el anticipo de {anticipo}. Apenas lo recibamos te aviso por aquí.',
+            '¡Hola {nombre}! Separaste la promo «{promo}» en {tienda} 🎉 {servicio} a {precio}, el {fecha} a las {hora}. Solo falta el anticipo de {anticipo} para dejarla confirmada; te escribo apenas llegue.',
+            '{nombre}, tu turno con la promo «{promo}» en {tienda} está separado: {servicio} a {precio} · {fecha}, {hora}. Queda confirmado cuando pagues el anticipo de {anticipo}.',
+        ],
         self::CONFIRMED => [
             'Hola {nombre} 👋 Tu cita en {tienda} quedó confirmada con la promo 🎉 «{promo}»: {servicio} a {precio}, el {fecha} a las {hora}. Si no puedes venir, avísame por aquí y libero tu turno.',
             '¡Listo, {nombre}! Separaste la promo «{promo}» en {tienda} 🎉 Te esperamos el {fecha} a las {hora} para tu {servicio} a {precio}. Cualquier cambio, me escribes por aquí.',
@@ -56,7 +69,7 @@ class LinkedWhatsapp
         ],
     ];
 
-    private const LABELS = [self::CONFIRMED => 'confirmación de la cita', self::REMINDER => 'recordatorio de la cita'];
+    private const LABELS = [self::BOOKED => 'aviso de reserva', self::CONFIRMED => 'confirmación de la cita', self::REMINDER => 'recordatorio de la cita'];
 
     /** @var array<int, ?BarberWhatsappLink> */
     private array $active = [];
@@ -177,7 +190,9 @@ class LinkedWhatsapp
     public function deliver(int $appointmentId, string $kind): bool
     {
         $appointment = Appointment::with('store', 'contact')->find($appointmentId);
-        if (!$appointment || $appointment->status !== Appointment::CONFIRMED || $appointment->starts_at->isPast()
+        // The booking notice only while the deposit is pending (paid meanwhile: the confirmation goes instead).
+        $status = $kind === self::BOOKED ? Appointment::PENDING_PAYMENT : Appointment::CONFIRMED;
+        if (!$appointment || $appointment->status !== $status || $appointment->starts_at->isPast()
             || !($link = $this->activeFor($appointment->store))
             // The number this booking was made with (the customer's current one), else the CRM card's.
             || !($number = ContactResolver::normalizePhone($appointment->customer_phone ?: $appointment->contact?->phone))) {
@@ -213,6 +228,7 @@ class LinkedWhatsapp
     {
         $values = $this->templates->values($appointment->contact, appointment: $appointment);
         $values['nombre'] = $values['nombre'] ?: 'hola';
+        $values['anticipo'] = 'S/ ' . rtrim(rtrim(number_format((float) $appointment->deposit_amount, 2, '.', ''), '0'), '.');
         // "hoy a las 4:00 p. m.", "mañana a las 10:00 a. m." or "el lunes 15/12 a las …": right whatever the reminder time.
         $start = $appointment->starts_at->copy()->setTimezone(Availability::tz());
         $today = Availability::now()->startOfDay();

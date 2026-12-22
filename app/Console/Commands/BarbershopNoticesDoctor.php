@@ -83,7 +83,7 @@ class BarbershopNoticesDoctor extends Command
     private function checkDeposit(Store $store): void
     {
         if (app(DepositPayments::class)->canCollect($store)) {
-            $this->info('  • Cobra anticipo: cada reserva queda «Pendiente de pago» y la confirmación por WhatsApp sale recién cuando el pago queda confirmado (con Yape/Plin: cuando pulsas «Sí llegó» en Agenda → Pagos por verificar).');
+            $this->info('  • Cobra anticipo: al reservar, el cliente recibe su cita por WhatsApp (aviso de reserva) y la confirmación llega cuando el pago queda confirmado (con Yape/Plin: cuando pulsas «Sí llegó» en Agenda → Pagos por verificar).');
         } else {
             $this->info('  • No cobra anticipo: la reserva queda confirmada al instante y la confirmación sale enseguida.');
         }
@@ -187,13 +187,6 @@ class BarbershopNoticesDoctor extends Command
     /** @return array{0: bool, 1: string} */
     private function verdict(Appointment $a): array
     {
-        if ($a->status === Appointment::PENDING_PAYMENT) {
-            if ($a->deposit_reported_at) {
-                return [false, "El cliente avisó su pago (operación {$a->deposit_reference}). La confirmación sale cuando lo confirmes: Agenda → Pagos por verificar → «Sí llegó»."];
-            }
-
-            return [false, 'Esperando el anticipo: el cliente aún no reporta su pago, así que todavía no corresponde enviar la confirmación.'];
-        }
         if ($a->status === Appointment::CANCELLED) {
             return [false, 'Cancelada' . ($a->cancel_reason ? ": {$a->cancel_reason}" : '') . '.'];
         }
@@ -207,6 +200,19 @@ class BarbershopNoticesDoctor extends Command
         }
         if (!$a->contact?->phone) {
             return [false, 'La reserva no tiene celular.'];
+        }
+        if ($a->status === Appointment::PENDING_PAYMENT) {
+            $then = $a->deposit_reported_at
+                ? " El cliente avisó su pago (operación {$a->deposit_reference}): la confirmación sale cuando pulses «Sí llegó» en Agenda → Pagos por verificar."
+                : ' Falta que pague el anticipo; la confirmación sale cuando quede pagado.';
+            if ($this->bookedNoticeDelivered($a)) {
+                return [true, 'Se le envió su cita por WhatsApp (aviso de reserva).' . $then];
+            }
+            if (!$this->linkedOpen && !$this->metaReady) {
+                return [false, 'No se le envió el aviso de reserva: no hay ningún canal de WhatsApp activo (ver arriba).' . $then];
+            }
+
+            return [false, 'No hay registro del aviso de reserva (¿se reservó antes de esta versión, o el número no tiene WhatsApp?).' . $then];
         }
         if (!$a->confirmation_sent_at) {
             if (!in_array($a->status, [Appointment::CONFIRMED, Appointment::IN_SERVICE, Appointment::COMPLETED, Appointment::NO_SHOW], true)) {
@@ -240,6 +246,13 @@ class BarbershopNoticesDoctor extends Command
         }
 
         return [true, "Confirmación enviada ({$sent})."];
+    }
+
+    private function bookedNoticeDelivered(Appointment $a): bool
+    {
+        return $a->contact_id && ContactEvent::where('contact_id', $a->contact_id)->where('type', 'whatsapp')
+            ->where('occurred_at', '>=', $a->created_at->copy()->subMinute())
+            ->where('body', 'like', 'Aviso automático por WhatsApp (aviso de reserva)%')->exists();
     }
 
     private function appointmentIdIn(string $payload): ?int

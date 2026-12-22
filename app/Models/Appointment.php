@@ -62,6 +62,14 @@ class Appointment extends Model
     protected static function booted(): void
     {
         static::saved(function (Appointment $appointment) {
+            // Booked online with the deposit pending: the customer gets their appointment right away.
+            if ($appointment->wasRecentlyCreated && $appointment->status === self::PENDING_PAYMENT && $appointment->notify_whatsapp) {
+                \Illuminate\Support\Facades\DB::afterCommit(function () use ($appointment) {
+                    if ($fresh = $appointment->fresh(['store', 'contact'])) {
+                        app(\App\Services\Barbershop\AppointmentNotifier::class)->booked($fresh);
+                    }
+                });
+            }
             if ($appointment->status === self::CONFIRMED && $appointment->notify_whatsapp && !$appointment->confirmation_sent_at
                 && ($appointment->wasRecentlyCreated || $appointment->wasChanged('status'))) {
                 \Illuminate\Support\Facades\DB::afterCommit(function () use ($appointment) {

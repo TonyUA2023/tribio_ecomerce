@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
  * WhatsApp notices of an appointment (F5), sent from the barbershop's own number with its
  * Meta-approved templates, through the inbox (each one is logged in the customer's chat and CRM).
  *
- * Only notices, never a conversation: the confirmation (as soon as the appointment is confirmed,
+ * Only notices, never a conversation: the booking (right away, also while its deposit is pending), the confirmation (as soon as the appointment is confirmed,
  * e.g. when its deposit is paid), ONE reminder at the time the barbershop chose in Horario → Avisos
  * por WhatsApp (or none), and "te toca volver". Nothing is sent without the customer's consent
  * (notify_whatsapp), and "te toca volver" is a marketing template: it also needs the customer to
@@ -28,6 +28,7 @@ use Illuminate\Validation\ValidationException;
  */
 class AppointmentNotifier
 {
+    public const BOOKED = 'cita_reservada';
     public const CONFIRMED = 'cita_confirmada';
     public const REMINDER = 'cita_recordatorio';
     public const COME_BACK = 'te_toca_volver';
@@ -70,6 +71,22 @@ class AppointmentNotifier
         }
 
         return $this->send($appointment, self::CONFIRMED, 'confirmation_sent_at');
+    }
+
+    /**
+     * Booked online with a deposit still to pay: the customer gets their appointment at once
+     * ("recibimos tu reserva… paga el anticipo"), and the confirmation later when it is paid.
+     */
+    public function booked(Appointment $appointment): bool
+    {
+        if ($appointment->status !== Appointment::PENDING_PAYMENT || $appointment->starts_at->lte(now()->addMinutes(15))) {
+            return false;
+        }
+        if ($appointment->store && $this->linked->activeFor($appointment->store)) {
+            return $this->sendLinked($appointment, LinkedWhatsapp::BOOKED);
+        }
+
+        return $this->send($appointment, self::BOOKED);
     }
 
     /** Checks every linked number, so a dropped session shows in the barber's panel. */
@@ -179,12 +196,14 @@ class AppointmentNotifier
         return $template?->isSendable() ? $template : null;
     }
 
-    private function sendLinked(Appointment $appointment, string $kind, string $stamp): bool
+    private function sendLinked(Appointment $appointment, string $kind, ?string $stamp = null): bool
     {
         if (!$this->consented($appointment, $kind) || !$this->linked->queue($appointment, $kind)) {
             return false;
         }
-        $appointment->forceFill([$stamp => now()])->saveQuietly();
+        if ($stamp) {
+            $appointment->forceFill([$stamp => now()])->saveQuietly();
+        }
 
         return true;
     }
