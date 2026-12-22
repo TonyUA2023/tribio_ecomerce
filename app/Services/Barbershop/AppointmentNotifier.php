@@ -192,7 +192,7 @@ class AppointmentNotifier
     /** The customer accepted WhatsApp notices and hasn't withdrawn it from the Tribio Pass (offers too for "te toca volver"). */
     private function consented(Appointment $appointment, string $key): bool
     {
-        if (!$appointment->notify_whatsapp || !$appointment->contact?->phone) {
+        if (!$appointment->notify_whatsapp || !$appointment->contact || !($appointment->customer_phone ?: $appointment->contact->phone)) {
             return false;
         }
 

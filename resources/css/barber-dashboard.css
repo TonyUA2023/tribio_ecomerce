@@ -147,6 +147,8 @@
 .bb-verify-text { flex: 1; min-width: 220px; }
 .bb-verify-text p { font-size: 13.5px; color: var(--bb-ink); }
 .bb-verify-text small { font-size: 12px; color: var(--bb-muted); }
+.bb-proof { display: flex; width: fit-content; align-items: center; gap: 10px; margin-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--bb-ink); text-decoration: underline; }
+.bb-proof img { width: 44px; height: 60px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(0,0,0,.12); background: #fff; }
 .bb-verify-text b { color: var(--bb-ink); }
 
 .bb-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }

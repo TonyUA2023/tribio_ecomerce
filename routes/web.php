@@ -30,6 +30,8 @@ Route::get('/negocios', [\App\Http\Controllers\DirectoryController::class, 'inde
 Route::get('/negocios/buscar', [\App\Http\Controllers\DirectoryController::class, 'search'])->name('directory.search')->middleware('throttle:60,1');
 Route::get('/terminos-y-condiciones', [PublicController::class, 'terms'])->name('legal.terms');
 Route::get('/privacidad', [PublicController::class, 'privacy'])->name('legal.privacy');
+// Captura del Yape/Plin de un anticipo: solo con enlace firmado que vence en minutos (panel y app de la barbería).
+Route::get('/barberia/comprobantes/{cita}', [\App\Http\Controllers\DepositProofController::class, 'show'])->middleware('signed')->name('barbershop.deposit-proof');
 Route::get('/reembolsos', [PublicController::class, 'refunds'])->name('legal.refunds');
 Route::post('/plan/checkout', [SubscriptionController::class, 'checkout'])->name('plan.checkout');
 Route::get('/plan/{store}/pagar', [SubscriptionController::class, 'pay'])->middleware('auth')->name('plan.pay');
@@ -48,6 +50,15 @@ Route::get('/tribio-pass', [\App\Http\Controllers\TribioPassController::class, '
 Route::post('/tribio-pass/entrar/{store}', [\App\Http\Controllers\TribioPassController::class, 'enter'])->middleware(['auth', 'throttle:30,1'])->name('tribio-pass.enter');
 // "Calificar mi compra" desde Mis Compras (sesión web; el móvil usa POST /api/customer/reviews).
 // Fuera de customer/* a propósito: ese prefijo está exento de CSRF y esto escribe contenido público.
+// "Mis datos": nombre, celular, permisos de WhatsApp/ofertas y direcciones (formularios con CSRF).
+Route::get('/tribio-pass/mis-datos', [\App\Http\Controllers\TribioPassAccountController::class, 'show'])->name('tribio-pass.account');
+Route::middleware(['auth', 'throttle:30,1'])->prefix('tribio-pass/mis-datos')->name('tribio-pass.')->group(function () {
+    Route::put('/', [\App\Http\Controllers\TribioPassAccountController::class, 'update'])->name('account.update');
+    Route::post('/direcciones', [\App\Http\Controllers\TribioPassAccountController::class, 'storeAddress'])->name('addresses.store');
+    Route::put('/direcciones/{address}', [\App\Http\Controllers\TribioPassAccountController::class, 'updateAddress'])->whereNumber('address')->name('addresses.update');
+    Route::post('/direcciones/{address}/principal', [\App\Http\Controllers\TribioPassAccountController::class, 'makeDefault'])->whereNumber('address')->name('addresses.default');
+    Route::delete('/direcciones/{address}', [\App\Http\Controllers\TribioPassAccountController::class, 'destroyAddress'])->whereNumber('address')->name('addresses.destroy');
+});
 Route::post('/tribio-pass/resenas', [\App\Http\Controllers\CustomerReviewController::class, 'store'])->middleware(['auth', 'throttle:20,1'])->name('tribio-pass.reviews.store');
 
 // ═══════════════════════════════════════════════════════════════

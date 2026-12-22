@@ -114,6 +114,9 @@
                 <div class="bb-verify-text">
                     <p><strong>{{ $a->customer_name }}</strong> · S/ {{ number_format($a->deposit_amount, 2) }} por {{ \App\Services\Payments\ManualPayments::label($a->deposit_method) ?? $a->deposit_method }}</p>
                     <small>Operación <b>{{ $a->deposit_reference }}</b> · {{ $a->service_name }} · {{ $local($a->starts_at)->locale('es')->isoFormat('ddd D MMM, HH:mm') }}</small>
+                    @if($proof = \App\Services\Barbershop\DepositPayments::proofUrl($a))
+                        <a class="bb-proof" href="{{ $proof }}" target="_blank" rel="noopener"><img src="{{ $proof }}" alt="Captura del pago de {{ $a->customer_name }}" loading="lazy"><span>Ver captura del pago</span></a>
+                    @endif
                 </div>
                 <form method="POST" action="{{ route('dashboard.barberia.citas.update', $a) }}">@csrf @method('PATCH')<input type="hidden" name="action" value="confirm_deposit"><button class="bb-btn bb-btn-dark">Sí llegó</button></form>
                 <form method="POST" action="{{ route('dashboard.barberia.citas.update', $a) }}" onsubmit="return confirm('¿No encontraste el pago? La reserva se cancelará y el horario quedará libre.')">@csrf @method('PATCH')<input type="hidden" name="action" value="reject_deposit"><button class="bb-btn bb-btn-line bb-danger">No lo encontré</button></form>

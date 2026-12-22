@@ -204,6 +204,7 @@ class BarbershopController extends Controller
             'deposit_paid'     => $a->deposit_paid_at !== null,
             'deposit_method'   => $a->deposit_method,
             'deposit_reference' => $a->deposit_reference,
+            'deposit_proof_url' => \App\Services\Barbershop\DepositPayments::proofUrl($a),
             'deposit_reported' => $a->depositReported(),
             // Still to collect at the shop: nothing once it was charged.
             'balance'          => $a->balance_paid_at || $a->status === Appointment::COMPLETED ? 0.0 : $a->balance(),

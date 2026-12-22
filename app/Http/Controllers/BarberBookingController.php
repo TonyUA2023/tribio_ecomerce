@@ -84,6 +84,8 @@ class BarberBookingController extends Controller
         } catch (BookingException $e) {
             return response()->json(['message' => $e->getMessage(), 'code' => 'slot'], 422);
         }
+        // The barber hears about it at once, also while the deposit is pending.
+        app(\App\Services\Barbershop\OwnerAlerts::class)->send($appointment);
 
         return response()->json(['appointment' => $this->present($appointment), 'payment' => $this->deposits->options($store)], 201);
     }
@@ -114,19 +116,31 @@ class BarberBookingController extends Controller
         return response()->json(['redirect' => $url]);
     }
 
-    /** POST …/reservas/{cita}/pago-manual {metodo, operacion} — "ya pagué por Yape/Plin/transferencia". */
+    /**
+     * POST …/reservas/{cita}/pago-manual {metodo, operacion, captura?} — "ya pagué por Yape/Plin/transferencia".
+     * The operation number is required; the screenshot of the payment is optional.
+     */
     public function report(Request $request, string $slug, string $cita): JsonResponse
     {
         [$store, $appointment] = $this->own($request, $slug, $cita);
         $data = $request->validate([
             'metodo'    => 'required|string|max:20',
             'operacion' => ['required', 'string', 'min:4', 'max:40', 'regex:/^[A-Za-z0-9\- ]+$/'],
-        ], [], ['operacion' => 'número de operación']);
+            'captura'   => 'nullable|file|image|mimes:jpg,jpeg,png,webp,heic,heif|max:8192',
+        ], [], ['operacion' => 'número de operación', 'captura' => 'captura del pago']);
 
         try {
             $appointment = $this->deposits->reportManual($appointment, $data['metodo'], $data['operacion']);
         } catch (BookingException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        if ($request->hasFile('captura') && \App\Services\Barbershop\BarbershopSchema::proofReady()) {
+            $this->deposits->attachProof($appointment, $request->file('captura'));
+        }
+        // Waiting for the barber's "Sí llegó": tell them, the customer's confirmation depends on it.
+        if ($appointment->status === \App\Models\Appointment::PENDING_PAYMENT && $appointment->deposit_reported_at) {
+            app(\App\Services\Barbershop\OwnerAlerts::class)->send($appointment, \App\Mail\AppointmentBookedStore::PAYMENT_REPORTED);
         }
 
         return response()->json(['appointment' => $this->present($appointment)]);

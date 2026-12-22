@@ -179,7 +179,8 @@ class LinkedWhatsapp
         $appointment = Appointment::with('store', 'contact')->find($appointmentId);
         if (!$appointment || $appointment->status !== Appointment::CONFIRMED || $appointment->starts_at->isPast()
             || !($link = $this->activeFor($appointment->store))
-            || !($number = ContactResolver::normalizePhone($appointment->contact?->phone))) {
+            // The number this booking was made with (the customer's current one), else the CRM card's.
+            || !($number = ContactResolver::normalizePhone($appointment->customer_phone ?: $appointment->contact?->phone))) {
             return false;
         }
 
