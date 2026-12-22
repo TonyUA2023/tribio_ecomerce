@@ -36,7 +36,7 @@ class MessageTemplates
     /** Barbershops only: the notices of an appointment, sent by Tribio on their own (F5). */
     public const BARBERSHOP = [
         'cita_reservada' => ['name' => 'Reserva recibida', 'promo' => false,
-            'body' => 'Hola {nombre}, recibimos tu reserva en {tienda}: {servicio}, el {fecha} a las {hora}. Tu turno queda separado; apenas confirmemos tu anticipo te avisamos por aquí.'],
+            'body' => 'Hola {nombre}, recibimos tu reserva en {tienda}: {servicio}, el {fecha} a las {hora}. Tu turno queda separado. Cualquier cambio te lo informaremos por aquí.'],
         'cita_confirmada' => ['name' => 'Cita confirmada', 'promo' => false,
             'body' => 'Hola {nombre}, tu cita en {tienda} quedó confirmada ✅ {servicio}, el {fecha} a las {hora}. Si no puedes venir, respóndenos por aquí para liberar tu turno.'],
         'cita_recordatorio' => ['name' => 'Recordatorio de cita', 'promo' => false,

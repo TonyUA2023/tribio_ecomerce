@@ -32,11 +32,11 @@ class LinkedWhatsapp
     public const REMINDER = 'reminder';
 
     private const TEXTS = [
-        // Booked online, deposit still to pay: the customer has their appointment right away.
+        // Booked online, deposit still to pay: the customer has their appointment right away (no payment talk).
         self::BOOKED => [
-            'Hola {nombre} 👋 Recibimos tu reserva en {tienda}: {servicio}, el {fecha} a las {hora}. Tu turno queda separado; para confirmarlo paga el anticipo de {anticipo}. Apenas lo recibamos te aviso por aquí.',
-            '¡Hola {nombre}! Ya tienes tu cita en {tienda} el {fecha} a las {hora} ({servicio}) 💈 Solo falta el anticipo de {anticipo} para dejarla confirmada; te escribo apenas llegue.',
-            '{nombre}, separamos tu turno en {tienda}: {servicio} · {fecha}, {hora}. Queda confirmado cuando pagues el anticipo de {anticipo}. Cualquier duda, respóndeme este mensaje.',
+            'Hola {nombre} 👋 Recibimos tu reserva en {tienda}: {servicio}, el {fecha} a las {hora}. Tu turno queda separado. Cualquier cambio te lo informaremos por aquí.',
+            '¡Hola {nombre}! Ya tienes tu cita en {tienda}: {servicio}, el {fecha} a las {hora} 💈 Tu turno queda separado. Cualquier cambio te lo informaremos por aquí.',
+            '{nombre}, recibimos tu reserva en {tienda}: {servicio} · {fecha}, {hora}. Tu turno queda separado. Cualquier cambio te lo informaremos por aquí.',
         ],
         self::CONFIRMED => [
             'Hola {nombre} 👋 Tu cita en {tienda} quedó confirmada: {servicio}, el {fecha} a las {hora}. Si no puedes venir, avísame por aquí y libero tu turno.',
@@ -53,9 +53,9 @@ class LinkedWhatsapp
     /** Booked with a promotion: the message says so, with the promo's name and price. */
     private const PROMO_TEXTS = [
         self::BOOKED => [
-            'Hola {nombre} 👋 Recibimos tu reserva con la promo 🎉 «{promo}» en {tienda}: {servicio} a {precio}, el {fecha} a las {hora}. Tu turno queda separado; para confirmarlo paga el anticipo de {anticipo}. Apenas lo recibamos te aviso por aquí.',
-            '¡Hola {nombre}! Separaste la promo «{promo}» en {tienda} 🎉 {servicio} a {precio}, el {fecha} a las {hora}. Solo falta el anticipo de {anticipo} para dejarla confirmada; te escribo apenas llegue.',
-            '{nombre}, tu turno con la promo «{promo}» en {tienda} está separado: {servicio} a {precio} · {fecha}, {hora}. Queda confirmado cuando pagues el anticipo de {anticipo}.',
+            'Hola {nombre} 👋 Recibimos tu reserva con la promo 🎉 «{promo}» en {tienda}: {servicio} a {precio}, el {fecha} a las {hora}. Tu turno queda separado. Cualquier cambio te lo informaremos por aquí.',
+            '¡Hola {nombre}! Separaste la promo «{promo}» en {tienda} 🎉 {servicio} a {precio}, el {fecha} a las {hora}. Tu turno queda separado. Cualquier cambio te lo informaremos por aquí.',
+            '{nombre}, recibimos tu reserva con la promo «{promo}» en {tienda}: {servicio} a {precio} · {fecha}, {hora}. Tu turno queda separado. Cualquier cambio te lo informaremos por aquí.',
         ],
         self::CONFIRMED => [
             'Hola {nombre} 👋 Tu cita en {tienda} quedó confirmada con la promo 🎉 «{promo}»: {servicio} a {precio}, el {fecha} a las {hora}. Si no puedes venir, avísame por aquí y libero tu turno.',
@@ -228,7 +228,6 @@ class LinkedWhatsapp
     {
         $values = $this->templates->values($appointment->contact, appointment: $appointment);
         $values['nombre'] = $values['nombre'] ?: 'hola';
-        $values['anticipo'] = 'S/ ' . rtrim(rtrim(number_format((float) $appointment->deposit_amount, 2, '.', ''), '0'), '.');
         // "hoy a las 4:00 p. m.", "mañana a las 10:00 a. m." or "el lunes 15/12 a las …": right whatever the reminder time.
         $start = $appointment->starts_at->copy()->setTimezone(Availability::tz());
         $today = Availability::now()->startOfDay();

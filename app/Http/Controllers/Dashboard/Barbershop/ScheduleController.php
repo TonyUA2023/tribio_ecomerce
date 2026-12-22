@@ -62,7 +62,7 @@ class ScheduleController extends Controller
         $viaLink = (bool) $link?->isOpen();
         $reminder = \App\Services\Barbershop\AppointmentNotifier::reminderMinutes($store);
         $when = [
-            \App\Services\Barbershop\AppointmentNotifier::BOOKED    => 'Apenas el cliente reserva, aunque falte el anticipo: le llega su cita y cuánto pagar.',
+            \App\Services\Barbershop\AppointmentNotifier::BOOKED    => 'Apenas el cliente reserva, aunque falte el anticipo: le llega su cita (fecha, hora y servicio).',
             \App\Services\Barbershop\AppointmentNotifier::CONFIRMED => 'Apenas la cita queda confirmada (si hubo anticipo, cuando lo confirmas).',
             \App\Services\Barbershop\AppointmentNotifier::REMINDER  => $reminder > 0
                 ? 'Uno solo: ' . mb_strtolower(\App\Services\Barbershop\AppointmentNotifier::REMINDER_OPTIONS[$reminder]) . ' de la cita.'
